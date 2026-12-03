@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { BarChart3, ClipboardCheck, GitBranch, LayoutDashboard, PanelLeftClose, PanelLeftOpen, UsersRound } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
@@ -16,7 +17,13 @@ const navItems = [
   { href: "/dashboard/requests", label: "Requests", icon: ClipboardCheck },
 ];
 
-export function DashboardShell({ children }: { children: React.ReactNode }) {
+type DashboardShellProps = {
+  children: React.ReactNode;
+  profileName: string | null;
+  profileImage: string | null;
+};
+
+export function DashboardShell({ children, profileName, profileImage }: DashboardShellProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
 
@@ -39,7 +46,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
       <aside
-        className={`fixed inset-y-0 left-0 z-20 hidden border-r transition-all duration-200 lg:block ${
+        className={`fixed inset-y-0 left-0 z-20 hidden flex-col border-r transition-all duration-200 lg:flex ${
           collapsed
             ? "w-12 border-neutral-900 bg-neutral-950 px-2 py-3 text-white"
             : "w-64 border-[var(--rule)] bg-[var(--panel)] px-4 py-5"
@@ -94,6 +101,38 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             );
           })}
         </nav>
+
+        <div className={`mt-auto border-t pt-4 ${collapsed ? "border-white/15" : "border-[var(--rule)]"}`}>
+          <Link
+            href="/consultants?view=profile"
+            aria-label="Open my consultant profile"
+            title={collapsed ? "My profile" : undefined}
+            className={`flex items-center rounded-lg transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dd-red ${
+              collapsed ? "justify-center" : "gap-3 px-2 py-2 hover:bg-[var(--panel-2)]"
+            }`}
+          >
+            <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-dd-red text-xs font-semibold text-white ring-1 ring-black/10">
+              {profileImage ? (
+                <Image
+                  src={profileImage}
+                  alt=""
+                  width={32}
+                  height={32}
+                  unoptimized
+                  className="size-full object-cover"
+                />
+              ) : (
+                profileName?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "ME"
+              )}
+            </span>
+            {collapsed ? null : (
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium text-[var(--ink)]">{profileName || "My profile"}</span>
+                <span className="block text-xs text-[var(--ink-faint)]">Consultant profile</span>
+              </span>
+            )}
+          </Link>
+        </div>
       </aside>
 
       <div className={collapsed ? "transition-all duration-200 lg:pl-12" : "transition-all duration-200 lg:pl-64"}>

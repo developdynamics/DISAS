@@ -7,6 +7,7 @@ import { getConsultantIdForUser, getRequestIdentity } from "@/lib/request-auth";
 
 const profileSchema = z.object({
   name: z.string().trim().min(2).max(200).optional(),
+  image: z.string().max(350_000).nullable().optional(),
   jobTitle: z.string().trim().min(2).max(200).optional(),
   organisationalAlignment: z.string().trim().max(300).nullable().optional(),
   weeklyCapacityHours: z.number().int().min(1).max(80).optional(),
@@ -14,7 +15,12 @@ const profileSchema = z.object({
   bio: z.string().trim().max(5000).nullable().optional(),
   skills: z.array(z.object({ name: z.string().trim().min(1).max(100), proficiency: z.number().int().min(1).max(5) })).max(100).optional(),
   expertise: z.array(z.string().trim().min(1).max(200)).max(100).optional(),
-}).refine((value) => Object.values(value).some((item) => item !== undefined), "Provide at least one profile field to update.");
+})
+  .refine((value) => Object.values(value).some((item) => item !== undefined), "Provide at least one profile field to update.")
+  .refine(
+    ({ image }) => image === undefined || image === null || image.startsWith("https://") || image.startsWith("http://") || /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(image),
+    "Provide a supported profile image.",
+  );
 
 export async function GET() {
   const identity = await getRequestIdentity();
@@ -46,8 +52,14 @@ export async function PATCH(req: NextRequest) {
   const consultantId = await getConsultantIdForUser(identity.userId);
   if (!consultantId) return NextResponse.json({ error: "Consultant profile is not provisioned" }, { status: 409 });
 
-  const { name, skills: skillInput, expertise: expertiseInput } = parsed.data;
-  if (name !== undefined) await db.update(users).set({ name, updatedAt: new Date() }).where(eq(users.id, identity.userId));
+  const { name, image, skills: skillInput, expertise: expertiseInput } = parsed.data;
+  if (name !== undefined || image !== undefined) {
+    await db.update(users).set({
+      ...(name !== undefined ? { name } : {}),
+      ...(image !== undefined ? { image } : {}),
+      updatedAt: new Date(),
+    }).where(eq(users.id, identity.userId));
+  }
   const consultantFields = {
     jobTitle: parsed.data.jobTitle,
     organisationalAlignment: parsed.data.organisationalAlignment,

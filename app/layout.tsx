@@ -5,6 +5,11 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "DISAS — DD Internal Systems & Alignment",
   description: "Centralised Lynchpins, workstreams, workload and capacity system",
+  icons: {
+    icon: "/assets/dd-favicon.png",
+    shortcut: "/assets/dd-favicon.png",
+    apple: "/assets/dd-favicon.png",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

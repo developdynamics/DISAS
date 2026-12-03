@@ -9,5 +9,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const role = (session.user as { role?: string } | undefined)?.role;
   if (role !== "admin" && role !== "manager") redirect("/consultants?view=profile");
 
-  return <DashboardShell>{children}</DashboardShell>;
+  const profile = session.user as { name?: string | null; image?: string | null } | undefined;
+
+  return (
+    <DashboardShell profileName={profile?.name ?? null} profileImage={profile?.image ?? null}>
+      {children}
+    </DashboardShell>
+  );
 }

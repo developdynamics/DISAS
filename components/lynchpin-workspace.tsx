@@ -421,11 +421,24 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
     showToast("Profile updated");
   }
 
-  function updatePhotoUrl(photoUrl?: string) {
+  async function updatePhotoUrl(photoUrl?: string) {
+    const previousPhotoUrl = person.photoUrl;
     setPerson((current) => {
       const nextPerson = { ...current, photoUrl };
       return nextPerson;
     });
+    try {
+      const response = await fetch("/api/consultants/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: photoUrl ?? null }),
+      });
+      if (!response.ok) throw new Error("Profile picture could not be saved");
+      showToast(photoUrl ? "Profile picture saved" : "Profile picture removed");
+    } catch {
+      setPerson((current) => current.photoUrl === photoUrl ? { ...current, photoUrl: previousPhotoUrl } : current);
+      showToast("Profile picture could not be saved");
+    }
   }
 
   function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
@@ -443,19 +456,26 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") return;
-      updatePhotoUrl(reader.result);
-      showToast("Profile picture updated");
-    };
-    reader.onerror = () => showToast("Could not read that image");
-    reader.readAsDataURL(file);
+    void (async () => {
+      try {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Could not prepare that image");
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+        await updatePhotoUrl(canvas.toDataURL("image/jpeg", 0.82));
+      } catch {
+        showToast("Could not prepare that image");
+      }
+    })();
   }
 
   function removePhoto() {
-    updatePhotoUrl(undefined);
-    showToast("Profile picture removed");
+    void updatePhotoUrl(undefined);
   }
 
   function removeExpertise(item: string, index: number) {

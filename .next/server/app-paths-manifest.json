@@ -1,0 +1,14 @@
+{
+  "/api/auth/[...nextauth]/route": "app/api/auth/[...nextauth]/route.js",
+  "/api/consultants/me/route": "app/api/consultants/me/route.js",
+  "/api/workstreams/route": "app/api/workstreams/route.js",
+  "/api/leave/balances/route": "app/api/leave/balances/route.js",
+  "/api/leave/route": "app/api/leave/route.js",
+  "/api/consultants/directory/route": "app/api/consultants/directory/route.js",
+  "/api/isr/route": "app/api/isr/route.js",
+  "/page": "app/page.js",
+  "/consultants/page": "app/consultants/page.js",
+  "/(auth)/check-email/page": "app/(auth)/check-email/page.js",
+  "/(auth)/login/page": "app/(auth)/login/page.js",
+  "/(dashboard)/dashboard/page": "app/(dashboard)/dashboard/page.js"
+}
