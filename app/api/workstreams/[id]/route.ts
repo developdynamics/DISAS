@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { activities, outputSupportingStaff, outputs } from "@/db/schema";
 import { can } from "@/lib/permissions";
 import { canReadOutput } from "@/lib/output-access";
-import { getRequestIdentity } from "@/lib/request-auth";
+import { getConsultantIdForUser, getRequestIdentity } from "@/lib/request-auth";
 import { scoreOutput } from "@/lib/workload-score";
 import { isUuid } from "@/lib/http-validation";
 
