@@ -10,5 +10,5 @@ export default async function GeneralDashboardPage() {
   if (role === "admin" || role === "manager") redirect("/dashboard");
   if (role !== "consultant") redirect("/consultants?view=profile");
 
-  return <GeneralDashboardClient initialRole="lynchpin" />;
+  return <GeneralDashboardClient />;
 }

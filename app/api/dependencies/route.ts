@@ -1,10 +1,10 @@
-import { desc } from "drizzle-orm";
+import { desc, eq, or } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { consultantDependencies } from "@/db/schema";
 import { can } from "@/lib/permissions";
-import { getRequestIdentity } from "@/lib/request-auth";
+import { getConsultantIdForUser, getRequestIdentity } from "@/lib/request-auth";
 
 const dependencySchema = z.object({
   providerConsultantId: z.string().uuid(),
@@ -21,6 +21,19 @@ export async function GET() {
   const identity = await getRequestIdentity();
   if (!identity) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!can(identity.role, "dependencies:read")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (identity.role === "consultant") {
+    const consultantId = await getConsultantIdForUser(identity.userId);
+    if (!consultantId) return NextResponse.json({ error: "Consultant profile is not provisioned" }, { status: 409 });
+    const own = await db.query.consultantDependencies.findMany({
+      where: or(
+        eq(consultantDependencies.providerConsultantId, consultantId),
+        eq(consultantDependencies.dependentConsultantId, consultantId),
+      ),
+      orderBy: [desc(consultantDependencies.createdAt)],
+    });
+    return NextResponse.json(own);
+  }
+
   return NextResponse.json(await db.query.consultantDependencies.findMany({ orderBy: [desc(consultantDependencies.createdAt)] }));
 }
 
