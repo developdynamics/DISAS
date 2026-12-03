@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { BarChart3, ClipboardCheck, GitBranch, LayoutDashboard, PanelLeftClose, PanelLeftOpen, UsersRound } from "lucide-react";
+import { BarChart3, ClipboardCheck, GitBranch, LayoutDashboard, Layers3, PanelLeftClose, PanelLeftOpen, UsersRound } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 
 const SIDEBAR_KEY = "disas-sidebar-collapsed";
@@ -13,6 +13,7 @@ const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/dashboard/consultants", label: "Lynchpins", icon: UsersRound },
   { href: "/dashboard/workstreams", label: "Workstreams", icon: BarChart3 },
+  { href: "/dashboard/alignment", label: "Alignment setup", icon: Layers3 },
   { href: "/dashboard/dependencies", label: "Dependencies", icon: GitBranch },
   { href: "/dashboard/requests", label: "Requests", icon: ClipboardCheck },
 ];
