@@ -10,7 +10,7 @@ const loginSchema = z.object({
   callbackUrl: z.string().optional(),
 });
 
-const DEFAULT_LOGIN_DESTINATION = "/consultants?view=profile";
+const DEFAULT_LOGIN_DESTINATION = "/gendashboard";
 
 function cleanCallbackUrl(value: string | undefined) {
   if (!value || !value.startsWith("/")) return DEFAULT_LOGIN_DESTINATION;

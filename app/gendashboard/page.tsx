@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
+import GeneralDashboardClient from "./general-dashboard-client";
 
 export default async function GeneralDashboardPage() {
   const session = await auth();
@@ -7,5 +8,7 @@ export default async function GeneralDashboardPage() {
 
   const role = (session.user as { role?: string } | undefined)?.role;
   if (role === "admin" || role === "manager") redirect("/dashboard");
-  redirect("/consultants?view=dashboard");
+  if (role !== "consultant") redirect("/consultants?view=profile");
+
+  return <GeneralDashboardClient initialRole="lynchpin" />;
 }

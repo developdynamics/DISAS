@@ -32,6 +32,7 @@ const PERMISSIONS: Record<Role, string[]> = {
     "consultants:write:self",
     "outputs:read",
     "outputs:read:assigned",
+    "outputs:write:self",
     "dependencies:read",
     "alignment:read",
     "leave:request",

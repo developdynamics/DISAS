@@ -80,6 +80,16 @@
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
       "static/chunks/app/api/isr/route.js"
+    ],
+    "/gendashboard/page": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/gendashboard/page.js"
+    ],
+    "/api/consultants/[id]/roles/route": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/api/consultants/[id]/roles/route.js"
     ]
   }
 }

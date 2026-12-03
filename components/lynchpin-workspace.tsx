@@ -24,7 +24,7 @@ type WorkspaceView = "dashboard" | "profile";
 type ProfileTab = "overview" | "skills" | "outputs" | "history";
 type SheetType = "leave" | "isr";
 type PersonStatus = "Active" | "Out of Office";
-type OutputStatus = "Delayed" | "In progress" | "Not started" | "On track" | "Completed";
+type OutputStatus = "Delayed" | "In progress" | "Not started" | "On track" | "Completed" | "Cancelled";
 type OutputDomain = "Pillar" | "Client" | "Internal Ops";
 type IsrCategory = "Pillar I" | "Pillar II" | "Pillar III" | "Admin" | "Comms" | "Finance" | "Institutional Stewardship";
 type IsrStatus = "Open" | "In progress" | "Resolved";
@@ -59,13 +59,34 @@ type Activity = {
 
 type Output = {
   id: string;
+  ownerConsultantId: string;
   name: string;
   domain: OutputDomain;
+  domainKey: "pillar" | "client" | "internal_ops";
+  alignmentId: string | null;
   status: OutputStatus;
+  statusKey: "not_started" | "in_progress" | "completed" | "delayed" | "cancelled";
   deadline: string;
+  deadlineValue: string;
   score: number;
   timeRequirementHours: number;
   activities: Activity[];
+};
+
+type RoleAssignment = {
+  id: string;
+  title: string;
+  responsibilities: string | null;
+  startDate: string;
+  endDate: string | null;
+};
+
+type AlignmentOptions = {
+  pillars: Array<{ id: string; name: string }>;
+  portfolios: Array<{ id: string; name: string; pillarId: string }>;
+  clients: Array<{ id: string; name: string }>;
+  clientProjects: Array<{ id: string; name: string; clientId: string }>;
+  internalFunctions: Array<{ id: string; name: string }>;
 };
 
 type AssignedTicket = {
@@ -238,14 +259,19 @@ function outputFromApi(output: any): Output {
   const status: OutputStatus = output.status === "completed" ? "Completed"
     : output.status === "delayed" ? "Delayed"
       : output.status === "in_progress" ? "In progress"
-        : output.status === "cancelled" ? "Completed" : "Not started";
+        : output.status === "cancelled" ? "Cancelled" : "Not started";
   const deadline = output.deadline ? new Date(output.deadline).toLocaleDateString("en", { month: "short", day: "numeric" }) : "Not set";
   return {
     id: output.id,
+    ownerConsultantId: output.ownerConsultantId,
     name: output.name,
     domain,
+    domainKey: output.domain,
+    alignmentId: output.portfolioId ?? output.clientProjectId ?? output.internalFunctionId ?? null,
     status,
+    statusKey: output.status,
     deadline,
+    deadlineValue: output.deadline ? new Date(output.deadline).toISOString().slice(0, 10) : "",
     score: output.workloadScore ?? 0,
     timeRequirementHours: output.timeRequirementHours ?? 0,
     activities: (output.activities ?? []).map((activity: any) => ({ id: activity.id, name: activity.name, done: activity.status === "completed" })),
@@ -586,6 +612,11 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
     }
   }
 
+  async function refreshOutputs() {
+    const response = await fetch("/api/workstreams", { cache: "no-store" });
+    if (response.ok) setOutputs((await response.json()).map(outputFromApi));
+  }
+
   if (profileLoading) {
     return <main className="grid min-h-screen place-items-center bg-[var(--bg)] p-6 text-sm text-[var(--ink-soft)]">Loading your DISAS profile…</main>;
   }
@@ -617,6 +648,7 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
         <ProfileView
           person={person}
           outputs={outputs}
+          refreshOutputs={refreshOutputs}
           editing={editing}
           tab={profileTab}
           form={form}
@@ -1068,6 +1100,7 @@ function LeaveRequestCard({ request, onResubmit }: {
 function ProfileView({
   person,
   outputs,
+  refreshOutputs,
   editing,
   tab,
   form,
@@ -1093,6 +1126,7 @@ function ProfileView({
 }: {
   person: Person;
   outputs: Output[];
+  refreshOutputs: () => Promise<void>;
   editing: boolean;
   tab: ProfileTab;
   form: { title: string; pillar: string; capacity: string; status: PersonStatus; bio: string };
@@ -1336,7 +1370,7 @@ function ProfileView({
                 removeSkill={removeSkill}
               />
             ) : tab === "outputs" ? (
-              <OutputsTable outputs={outputs} />
+              <OutputsTable outputs={outputs} consultantId={person.id ?? ""} onSaved={refreshOutputs} />
             ) : (
               <RoleHistory person={person} />
             )}
@@ -1474,10 +1508,177 @@ function SkillsPanel({
   );
 }
 
-function OutputsTable({ outputs }: { outputs: Output[] }) {
+function OutputsTable({ outputs, consultantId, onSaved }: { outputs: Output[]; consultantId: string; onSaved: () => Promise<void> }) {
+  const [options, setOptions] = useState<AlignmentOptions | null>(null);
+  const [form, setForm] = useState<{
+    id?: string;
+    name: string;
+    domain: "pillar" | "client" | "internal_ops";
+    alignmentId: string;
+    status: Output["statusKey"];
+    deadline: string;
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/alignment", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load alignment options");
+        return response.json();
+      })
+      .then((value) => { if (!cancelled) setOptions(value); })
+      .catch(() => { if (!cancelled) setError("Alignment options could not be loaded."); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const choices = useMemo(() => {
+    if (!options || !form) return [];
+    if (form.domain === "pillar") {
+      const pillarNames = new Map(options.pillars.map((item) => [item.id, item.name]));
+      return options.portfolios.map((item) => ({ id: item.id, label: `${pillarNames.get(item.pillarId) ?? "Strategic home"} · ${item.name}` }));
+    }
+    if (form.domain === "client") {
+      const clientNames = new Map(options.clients.map((item) => [item.id, item.name]));
+      return options.clientProjects.map((item) => ({ id: item.id, label: `${clientNames.get(item.clientId) ?? "Partner / client"} · ${item.name}` }));
+    }
+    return options.internalFunctions.map((item) => ({ id: item.id, label: item.name }));
+  }, [options, form?.domain]);
+
+  const alignmentLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+    if (!options) return labels;
+    const pillars = new Map(options.pillars.map((item) => [item.id, item.name]));
+    const clients = new Map(options.clients.map((item) => [item.id, item.name]));
+    for (const output of outputs) {
+      if (!output.alignmentId) continue;
+      if (output.domainKey === "pillar") {
+        const portfolio = options.portfolios.find((item) => item.id === output.alignmentId);
+        if (portfolio) labels.set(output.id, `${pillars.get(portfolio.pillarId) ?? "Strategic home"} · ${portfolio.name}`);
+      } else if (output.domainKey === "client") {
+        const project = options.clientProjects.find((item) => item.id === output.alignmentId);
+        if (project) labels.set(output.id, `${clients.get(project.clientId) ?? "Partner / client"} · ${project.name}`);
+      } else {
+        const internalFunction = options.internalFunctions.find((item) => item.id === output.alignmentId);
+        if (internalFunction) labels.set(output.id, internalFunction.name);
+      }
+    }
+    return labels;
+  }, [options, outputs]);
+
+  function startNew() {
+    setError("");
+    setForm({ id: undefined, name: "", domain: "pillar", alignmentId: "", status: "not_started", deadline: "" });
+  }
+
+  function startEdit(output: Output) {
+    setError("");
+    setForm({
+      id: output.id,
+      name: output.name,
+      domain: output.domainKey,
+      alignmentId: output.alignmentId ?? "",
+      status: output.statusKey,
+      deadline: output.deadlineValue,
+    });
+  }
+
+  async function saveOutput(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!form) return;
+    if (!form.alignmentId) {
+      setError("Choose the strategic home, partner/client project, or internal function for this output.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    const alignmentKey = form.domain === "pillar" ? "portfolioId" : form.domain === "client" ? "clientProjectId" : "internalFunctionId";
+    const body = {
+      name: form.name.trim(),
+      domain: form.domain,
+      [alignmentKey]: form.alignmentId,
+      status: form.status,
+      ...(form.deadline ? { deadline: form.deadline } : form.id ? { deadline: null } : {}),
+    };
+    try {
+      const response = await fetch(form.id ? `/api/workstreams/${form.id}` : "/api/workstreams", {
+        method: form.id ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "The output could not be saved.");
+      await onSaved();
+      setForm(null);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "The output could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const domainLabel = form?.domain === "pillar" ? "Strategic home / workstream"
+    : form?.domain === "client" ? "Partner / client project"
+      : "Internal function";
+
   return (
-    <div id="profile-panel-outputs" role="tabpanel">
-      <div className="overflow-hidden rounded-lg border border-neutral-200">
+    <div id="profile-panel-outputs" role="tabpanel" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">My outputs</h2>
+          <p className="mt-1 text-sm text-neutral-500">Add or update outputs you own. Choose the matching strategic home, client project, or internal function.</p>
+        </div>
+        <button type="button" onClick={startNew} className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-dd-red">
+          <Plus className="size-4" aria-hidden="true" /> Add output
+        </button>
+      </div>
+
+      {form ? (
+        <form onSubmit={saveOutput} className="grid gap-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4 sm:grid-cols-2">
+          <label className="block text-xs font-medium text-neutral-600 sm:col-span-2">
+            Output / work item
+            <input required minLength={2} maxLength={300} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="field-input mt-1" />
+          </label>
+          <label className="block text-xs font-medium text-neutral-600">
+            Work domain
+            <select value={form.domain} onChange={(event) => setForm({ ...form, domain: event.target.value as typeof form.domain, alignmentId: "" })} className="field-input mt-1">
+              <option value="pillar">Strategic home</option>
+              <option value="client">Partner / client</option>
+              <option value="internal_ops">Internal operations</option>
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-neutral-600">
+            {domainLabel}
+            <select required value={form.alignmentId} onChange={(event) => setForm({ ...form, alignmentId: event.target.value })} className="field-input mt-1">
+              <option value="">Select an option</option>
+              {choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-neutral-600">
+            Status
+            <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as Output["statusKey"] })} className="field-input mt-1">
+              <option value="not_started">Not started</option>
+              <option value="in_progress">In progress</option>
+              <option value="delayed">Delayed</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-neutral-600">
+            Deadline
+            <input type="date" value={form.deadline} onChange={(event) => setForm({ ...form, deadline: event.target.value })} className="field-input mt-1" />
+          </label>
+          {!choices.length && !error ? <p className="text-sm text-amber-800 sm:col-span-2">No matching alignment options exist yet. Ask an admin to configure them before adding this output.</p> : null}
+          {error ? <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}</p> : null}
+          <div className="flex gap-2 sm:col-span-2">
+            <button type="submit" disabled={saving || !choices.length} className="rounded-md bg-dd-black px-3 py-2 text-sm font-semibold text-white hover:bg-dd-red disabled:opacity-50">{saving ? "Saving…" : "Save output"}</button>
+            <button type="button" onClick={() => setForm(null)} className="rounded-md border border-neutral-300 px-3 py-2 text-sm font-medium">Cancel</button>
+          </div>
+        </form>
+      ) : null}
+
+      <div className="overflow-x-auto rounded-lg border border-neutral-200">
         <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="bg-neutral-50 text-xs uppercase tracking-wider text-neutral-500">
             <tr>
@@ -1485,42 +1686,119 @@ function OutputsTable({ outputs }: { outputs: Output[] }) {
               <th className="px-3 py-3 font-semibold">Domain</th>
               <th className="px-3 py-3 font-semibold">Status</th>
               <th className="px-3 py-3 font-semibold">Deadline</th>
+              <th className="px-3 py-3 font-semibold">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-200">
             {outputs.map((output) => (
               <tr key={output.id}>
                 <td className="px-3 py-3 font-medium">{output.name}</td>
-                <td className="px-3 py-3 text-neutral-600">{output.domain}</td>
-                <td className="px-3 py-3">
-                  <StatusPill status={output.status} />
-                </td>
+                <td className="px-3 py-3 text-neutral-600">{alignmentLabels.get(output.id) ?? output.domain}</td>
+                <td className="px-3 py-3"><StatusPill status={output.status} /></td>
                 <td className="px-3 py-3 text-neutral-600">{output.deadline}</td>
+                <td className="px-3 py-3">
+                  {output.ownerConsultantId === consultantId ? <button type="button" onClick={() => startEdit(output)} className="inline-flex items-center gap-1 text-sm font-medium text-dd-red hover:underline"><Pencil className="size-3.5" aria-hidden="true" /> Edit</button> : <span className="text-xs text-neutral-400">Assigned</span>}
+                </td>
               </tr>
             ))}
+            {!outputs.length ? <tr><td colSpan={5} className="px-3 py-8 text-center text-sm text-neutral-500">No outputs are linked to your profile yet.</td></tr> : null}
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-sm text-neutral-500">Outputs are managed from Workstreams, not edited here.</p>
     </div>
   );
 }
 
 function RoleHistory({ person }: { person: Person }) {
+  const [roles, setRoles] = useState<RoleAssignment[]>([]);
+  const [draft, setDraft] = useState<{ id?: string; title: string; responsibilities: string; startDate: string; endDate: string } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!person.id) { setLoading(false); return; }
+    fetch(`/api/consultants/${person.id}/roles`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Role history could not be loaded.");
+        return response.json();
+      })
+      .then((rows) => { if (!cancelled) setRoles(rows); })
+      .catch((loadError) => { if (!cancelled) setError(loadError.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [person.id]);
+
+  function startNew() {
+    setError("");
+    setDraft({ title: "", responsibilities: "", startDate: new Date().toISOString().slice(0, 10), endDate: "" });
+  }
+
+  function startEdit(role: RoleAssignment) {
+    setError("");
+    setDraft({ id: role.id, title: role.title, responsibilities: role.responsibilities ?? "", startDate: role.startDate.slice(0, 10), endDate: role.endDate?.slice(0, 10) ?? "" });
+  }
+
+  async function saveRole(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft || !person.id) return;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(draft.id ? `/api/consultants/${person.id}/roles/${draft.id}` : `/api/consultants/${person.id}/roles`, {
+        method: draft.id ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: draft.title, responsibilities: draft.responsibilities || null, startDate: draft.startDate, endDate: draft.endDate || null }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Role history could not be saved.");
+      setRoles((current) => [...current.filter((item) => item.id !== result.id), result].sort((a, b) => a.startDate.localeCompare(b.startDate)));
+      setDraft(null);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Role history could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function deleteRole(id: string) {
+    if (!person.id || !window.confirm("Delete this role history entry?")) return;
+    const response = await fetch(`/api/consultants/${person.id}/roles/${id}`, { method: "DELETE" });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) { setError(result.error ?? "Role history could not be deleted."); return; }
+    setRoles((current) => current.filter((item) => item.id !== id));
+    setDraft(null);
+  }
+
   return (
     <div id="profile-panel-history" role="tabpanel" className="space-y-5">
-      <TimelineItem
-        active
-        title={`${person.title} - ${person.pillar}`}
-        dates="Jan 2026 - present"
-        detail="Builds product and data systems for portfolio visibility, DISAS requirements and internal decision intelligence."
-      />
-      <TimelineItem
-        title="Product & Data Systems Associate"
-        dates="Mar 2024 - Dec 2025"
-        detail="Supported dashboard prototyping, data-quality workflows and product requirements across DD systems."
-      />
-      <p className="text-sm text-neutral-500">Role changes are recorded here for historical review.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-lg font-semibold">Role history</h2><p className="mt-1 text-sm text-neutral-500">Keep your previous and current responsibilities up to date.</p></div>
+        <button type="button" onClick={startNew} className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-dd-red"><Plus className="size-4" aria-hidden="true" /> Add role</button>
+      </div>
+      {draft ? (
+        <form onSubmit={saveRole} className="grid gap-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4 sm:grid-cols-2">
+          <label className="block text-xs font-medium text-neutral-600 sm:col-span-2">Role title<input required minLength={2} maxLength={200} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} className="field-input mt-1" /></label>
+          <label className="block text-xs font-medium text-neutral-600">Start date<input required type="date" value={draft.startDate} onChange={(event) => setDraft({ ...draft, startDate: event.target.value })} className="field-input mt-1" /></label>
+          <label className="block text-xs font-medium text-neutral-600">End date<input type="date" value={draft.endDate} onChange={(event) => setDraft({ ...draft, endDate: event.target.value })} className="field-input mt-1" /></label>
+          <label className="block text-xs font-medium text-neutral-600 sm:col-span-2">Responsibilities<textarea maxLength={5000} rows={3} value={draft.responsibilities} onChange={(event) => setDraft({ ...draft, responsibilities: event.target.value })} className="field-input mt-1" /></label>
+          {draft.endDate && draft.endDate < draft.startDate ? <p role="alert" className="text-sm text-red-700 sm:col-span-2">End date must be on or after the start date.</p> : null}
+          {error ? <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}</p> : null}
+          <div className="flex gap-2 sm:col-span-2"><button disabled={saving || Boolean(draft.endDate && draft.endDate < draft.startDate)} className="rounded-md bg-dd-black px-3 py-2 text-sm font-semibold text-white hover:bg-dd-red disabled:opacity-50">{saving ? "Saving…" : "Save role"}</button><button type="button" onClick={() => setDraft(null)} className="rounded-md border border-neutral-300 px-3 py-2 text-sm font-medium">Cancel</button></div>
+        </form>
+      ) : null}
+      {error && !draft ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+      {loading ? <p className="text-sm text-neutral-500">Loading role history…</p> : roles.length ? (
+        <div className="space-y-3">
+          {roles.map((role) => (
+            <article key={role.id} className="rounded-lg border border-neutral-200 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold">{role.title}</h3><p className="mt-1 text-xs text-neutral-500">{new Date(`${role.startDate.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en", { month: "short", year: "numeric", timeZone: "UTC" })} – {role.endDate ? new Date(`${role.endDate.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en", { month: "short", year: "numeric", timeZone: "UTC" }) : "Present"}</p></div><div className="flex gap-3"><button type="button" onClick={() => startEdit(role)} className="text-sm font-medium text-dd-red hover:underline">Edit</button><button type="button" onClick={() => void deleteRole(role.id)} className="text-sm text-neutral-500 hover:text-red-700">Delete</button></div></div>
+              {role.responsibilities ? <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-neutral-600">{role.responsibilities}</p> : null}
+            </article>
+          ))}
+        </div>
+      ) : !loading ? <p className="rounded-lg border border-dashed border-neutral-300 px-4 py-8 text-center text-sm text-neutral-500">No role history has been added yet.</p> : null}
     </div>
   );
 }

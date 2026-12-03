@@ -15,7 +15,7 @@ const workstreamSchema = z.object({
   clientProjectId: z.string().uuid().optional(),
   internalFunctionId: z.string().uuid().optional(),
   name: z.string().trim().min(2).max(300),
-  ownerConsultantId: z.string().uuid(),
+  ownerConsultantId: z.string().uuid().optional(),
   status: z.enum(["not_started", "in_progress", "completed", "delayed", "cancelled"]).default("not_started"),
   deadline: dateInput,
   recurrence: z.enum(["one_off", "monthly", "quarterly", "ad_hoc"]).default("one_off"),
@@ -78,7 +78,11 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const identity = await getRequestIdentity();
   if (!identity) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!can(identity.role, "outputs:write")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const canManageAny = can(identity.role, "outputs:write");
+  const ownConsultantId = !canManageAny && can(identity.role, "outputs:write:self")
+    ? await getConsultantIdForUser(identity.userId)
+    : null;
+  if (!canManageAny && !ownConsultantId) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const parsed = workstreamSchema.safeParse(await req.json());
   if (!parsed.success) {
@@ -86,6 +90,9 @@ export async function POST(req: NextRequest) {
   }
 
   const body = parsed.data;
+  if (canManageAny && !body.ownerConsultantId) {
+    return NextResponse.json({ error: "Choose an output owner" }, { status: 400 });
+  }
   const workloadScore = scoreOutput({
     complexity: body.complexity,
     stakeholderIntensity: body.stakeholderIntensity,
@@ -94,6 +101,7 @@ export async function POST(req: NextRequest) {
   });
   const [created] = await db.insert(outputs).values({
     ...body,
+    ownerConsultantId: ownConsultantId ?? body.ownerConsultantId!,
     deadline: body.deadline ? new Date(body.deadline) : null,
     timeRequirementHours: body.timeRequirementHours ?? null,
     workloadScore,

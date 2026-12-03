@@ -1726,6 +1726,10 @@ code,
   padding-top: 3px;
   padding-bottom: 3px;
 }
+.py-8{
+  padding-top: 2rem;
+  padding-bottom: 2rem;
+}
 .pb-10{
   padding-bottom: 2.5rem;
 }
@@ -2626,6 +2630,11 @@ body.devpanel-active > .theme-cord-label {
   color: rgb(255 255 255 / var(--tw-text-opacity, 1));
 }
 
+.hover\:text-red-700:hover{
+  --tw-text-opacity: 1;
+  color: rgb(185 28 28 / var(--tw-text-opacity, 1));
+}
+
 .hover\:underline:hover{
   text-decoration-line: underline;
 }
@@ -2744,6 +2753,10 @@ body.devpanel-active > .theme-cord-label {
 
   .sm\:left-8{
     left: 2rem;
+  }
+
+  .sm\:col-span-2{
+    grid-column: span 2 / span 2;
   }
 
   .sm\:inline{

@@ -9,7 +9,7 @@ type LoginSearchParams = {
   callbackUrl?: string;
 };
 
-const DEFAULT_LOGIN_DESTINATION = "/consultants?view=profile";
+const DEFAULT_LOGIN_DESTINATION = "/gendashboard";
 // this is the main login page that every lynchpin sees as a start
 export default async function LoginPage({ searchParams }: { searchParams: Promise<LoginSearchParams> }) {
   const params = await searchParams;

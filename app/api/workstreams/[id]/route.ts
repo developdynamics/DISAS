@@ -10,6 +10,10 @@ import { scoreOutput } from "@/lib/workload-score";
 import { isUuid } from "@/lib/http-validation";
 
 const patchSchema = z.object({
+  domain: z.enum(["pillar", "client", "internal_ops"]).optional(),
+  portfolioId: z.string().uuid().nullable().optional(),
+  clientProjectId: z.string().uuid().nullable().optional(),
+  internalFunctionId: z.string().uuid().nullable().optional(),
   name: z.string().trim().min(2).max(300).optional(),
   ownerConsultantId: z.string().uuid().optional(),
   status: z.enum(["not_started", "in_progress", "completed", "delayed", "cancelled"]).optional(),
@@ -40,7 +44,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const identity = await getRequestIdentity();
   if (!identity) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!can(identity.role, "outputs:write")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const canManageAny = can(identity.role, "outputs:write");
+  const ownConsultantId = !canManageAny && can(identity.role, "outputs:write:self")
+    ? await getConsultantIdForUser(identity.userId)
+    : null;
+  if (!canManageAny && !ownConsultantId) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const parsed = patchSchema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "Invalid workstream update", issues: parsed.error.flatten() }, { status: 400 });
 
@@ -48,6 +56,27 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!isUuid(id)) return NextResponse.json({ error: "Invalid workstream id" }, { status: 400 });
   const current = await db.query.outputs.findFirst({ where: eq(outputs.id, id) });
   if (!current) return NextResponse.json({ error: "Workstream not found" }, { status: 404 });
+  if (!canManageAny && current.ownerConsultantId !== ownConsultantId) {
+    return NextResponse.json({ error: "You can only edit outputs you own" }, { status: 403 });
+  }
+
+  const domain = parsed.data.domain ?? current.domain;
+  const alignmentWasEdited = parsed.data.domain !== undefined || parsed.data.portfolioId !== undefined
+    || parsed.data.clientProjectId !== undefined || parsed.data.internalFunctionId !== undefined;
+  const links = {
+    portfolioId: parsed.data.portfolioId === undefined ? current.portfolioId : parsed.data.portfolioId,
+    clientProjectId: parsed.data.clientProjectId === undefined ? current.clientProjectId : parsed.data.clientProjectId,
+    internalFunctionId: parsed.data.internalFunctionId === undefined ? current.internalFunctionId : parsed.data.internalFunctionId,
+  };
+  if (alignmentWasEdited) {
+    const expectedLink = domain === "pillar" ? "portfolioId" : domain === "client" ? "clientProjectId" : "internalFunctionId";
+    if (parsed.data.domain !== undefined && parsed.data.domain !== current.domain && parsed.data[expectedLink] === undefined) {
+      return NextResponse.json({ error: "Choose an alignment record for the selected output domain" }, { status: 400 });
+    }
+    if (!links[expectedLink]) {
+      return NextResponse.json({ error: "Choose an alignment record for the selected output domain" }, { status: 400 });
+    }
+  }
 
   const activityRows = await db.select({ id: activities.id }).from(activities).where(eq(activities.outputId, id));
   const complexity = parsed.data.complexity ?? current.complexity;
@@ -56,6 +85,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const workloadScore = scoreOutput({ complexity, stakeholderIntensity, deliveryUrgency, activityCount: activityRows.length });
   const values = {
     ...parsed.data,
+    ...(alignmentWasEdited ? {
+      domain,
+      portfolioId: domain === "pillar" ? links.portfolioId : null,
+      clientProjectId: domain === "client" ? links.clientProjectId : null,
+      internalFunctionId: domain === "internal_ops" ? links.internalFunctionId : null,
+    } : {}),
+    ...(ownConsultantId ? { ownerConsultantId: ownConsultantId } : {}),
     deadline: parsed.data.deadline === undefined ? undefined : parsed.data.deadline === null ? null : new Date(parsed.data.deadline),
     workloadScore,
     updatedAt: new Date(),

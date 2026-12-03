@@ -24,10 +24,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   const { id } = await params;
   if (!idSchema.safeParse(id).success) return NextResponse.json({ error: "Invalid consultant id" }, { status: 400 });
-  const ownConsultantId = can(identity.role, "consultants:read:self")
+  const ownConsultantId = identity.role === "consultant"
     ? await getConsultantIdForUser(identity.userId)
     : null;
-  if (!can(identity.role, "consultants:read") && ownConsultantId !== id) {
+  if (identity.role === "consultant" && ownConsultantId !== id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (!can(identity.role, "consultants:read")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -40,12 +43,18 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const identity = await getRequestIdentity();
   if (!identity) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!can(identity.role, "consultants:write")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  const { id } = await params;
+  const ownConsultantId = can(identity.role, "consultants:write:self")
+    ? await getConsultantIdForUser(identity.userId)
+    : null;
+  if (!can(identity.role, "consultants:write") && ownConsultantId !== id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const parsed = roleAssignmentSchema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "Invalid role assignment", issues: parsed.error.flatten() }, { status: 400 });
 
-  const { id } = await params;
   if (!idSchema.safeParse(id).success) return NextResponse.json({ error: "Invalid consultant id" }, { status: 400 });
   const consultant = await db.query.consultants.findFirst({ columns: { id: true }, where: eq(consultants.id, id) });
   if (!consultant) return NextResponse.json({ error: "Consultant not found" }, { status: 404 });

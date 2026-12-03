@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { roleAssignments } from "@/db/schema";
 import { can } from "@/lib/permissions";
-import { getRequestIdentity } from "@/lib/request-auth";
+import { getConsultantIdForUser, getRequestIdentity } from "@/lib/request-auth";
 
 const idSchema = z.string().uuid();
 const updateSchema = z.object({
@@ -17,11 +17,17 @@ const updateSchema = z.object({
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string; assignmentId: string }> }) {
   const identity = await getRequestIdentity();
   if (!identity) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!can(identity.role, "consultants:write")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  const { id, assignmentId } = await params;
+  const ownConsultantId = can(identity.role, "consultants:write:self")
+    ? await getConsultantIdForUser(identity.userId)
+    : null;
+  if (!can(identity.role, "consultants:write") && ownConsultantId !== id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const parsed = updateSchema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "Invalid role assignment update", issues: parsed.error.flatten() }, { status: 400 });
-  const { id, assignmentId } = await params;
   if (!idSchema.safeParse(id).success || !idSchema.safeParse(assignmentId).success) {
     return NextResponse.json({ error: "Invalid role assignment id" }, { status: 400 });
   }
@@ -50,4 +56,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         : null,
   }).where(and(eq(roleAssignments.id, assignmentId), eq(roleAssignments.consultantId, id))).returning();
   return NextResponse.json(updated);
+}
+
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string; assignmentId: string }> }) {
+  const identity = await getRequestIdentity();
+  if (!identity) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { id, assignmentId } = await params;
+  const ownConsultantId = can(identity.role, "consultants:write:self")
+    ? await getConsultantIdForUser(identity.userId)
+    : null;
+  if (!can(identity.role, "consultants:write") && ownConsultantId !== id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (!idSchema.safeParse(id).success || !idSchema.safeParse(assignmentId).success) {
+    return NextResponse.json({ error: "Invalid role assignment id" }, { status: 400 });
+  }
+
+  const [deleted] = await db.delete(roleAssignments)
+    .where(and(eq(roleAssignments.id, assignmentId), eq(roleAssignments.consultantId, id)))
+    .returning({ id: roleAssignments.id });
+  if (!deleted) return NextResponse.json({ error: "Role assignment not found" }, { status: 404 });
+  return NextResponse.json({ ok: true });
 }
