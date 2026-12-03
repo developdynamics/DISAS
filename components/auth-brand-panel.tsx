@@ -45,7 +45,7 @@ export function AuthBrandPanel() {
           See who's carrying what, <em className="not-italic text-[var(--b-accent)]">before it breaks.</em>
         </h2>
         <p className="mt-5 hidden max-w-[40ch] text-[15px] leading-[1.6] text-[var(--b-body)] lg:block">
-          One place for Lynchpin workload, capacity, leave and delivery across every pillar, client and internal function.
+          One place for Lynchpin workload, capacity, Out of Office planning and delivery across every pillar, client and internal function.
         </p>
         <LoadPreviewCard />
       </div>

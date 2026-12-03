@@ -1,55 +1,32 @@
-import { consultants, getConsultant } from "@/lib/consultants";
-import { consultantDependencies } from "@/lib/dependencies";
-import { getConsultantLoad, workstreams } from "@/lib/workstreams";
+import type { getDashboardData } from "@/lib/dashboard-data";
 
 export type CapacityFlag = {
-  type: "individual_overload" | "deadline_overlap" | "delayed_dependency" | "leave_workload_conflict";
+  type: "individual_overload" | "delayed_dependency";
   severity: "medium" | "high";
   title: string;
   detail: string;
 };
 
-export function getCapacityFlags(): CapacityFlag[] {
-  const overloadFlags = consultants
-    .map<CapacityFlag | null>((consultant) => {
-      const load = getConsultantLoad(consultant.id);
+type DashboardData = Awaited<ReturnType<typeof getDashboardData>>;
 
-      if (load.utilisation < 90) return null;
-
-      return {
-        type: "individual_overload",
-        severity: load.utilisation > 100 ? "high" : "medium",
-        title: `${consultant.name} is above target capacity`,
-        detail: `${load.utilisation}% utilisation across ${load.assignedWorkstreams.length} active workstreams.`,
-      };
-    })
-    .filter((flag): flag is CapacityFlag => Boolean(flag));
-
-  const delayedDependencyFlags = consultantDependencies
-    .filter((dependency) => dependency.risk === "high")
-    .map((dependency) => {
-      const from = getConsultant(dependency.fromId);
-      const to = getConsultant(dependency.toId);
-      const workstream = workstreams.find((item) => item.id === dependency.workstreamId);
-
-      return {
-        type: "delayed_dependency" as const,
-        severity: "high" as const,
-        title: `${from?.name ?? "A consultant"} depends on ${to?.name ?? "another consultant"}`,
-        detail: `${workstream?.name ?? "A workstream"}: ${dependency.dependency}`,
-      };
-    });
-
-  const leaveConflictFlags = workstreams
-    .filter((workstream) =>
-      [workstream.ownerId, ...workstream.supportingIds].some((consultantId) => getConsultant(consultantId)?.leaveImpact === "planned")
-    )
-    .map((workstream) => ({
-      type: "leave_workload_conflict" as const,
-      severity: "medium" as const,
-      title: `${workstream.name} has planned leave exposure`,
-      detail: "Approvers should review coverage before the deadline window closes.",
+export function getCapacityFlags(dashboard: DashboardData): CapacityFlag[] {
+  const overloadFlags = dashboard.consultants
+    .filter((consultant) => consultant.load.utilisation >= 90)
+    .map((consultant) => ({
+      type: "individual_overload" as const,
+      severity: consultant.load.utilisation > 100 ? "high" as const : "medium" as const,
+      title: `${consultant.name} is above target capacity`,
+      detail: `${consultant.load.utilisation}% utilisation across ${consultant.load.assignedWorkstreams.length} active workstreams.`,
     }));
 
-  return [...overloadFlags, ...delayedDependencyFlags, ...leaveConflictFlags];
+  const delayedDependencyFlags = dashboard.dependencies
+    .filter((dependency) => dependency.risk === "high")
+    .map((dependency) => ({
+      type: "delayed_dependency" as const,
+      severity: "high" as const,
+      title: `${dependency.from?.name ?? "A consultant"} depends on ${dependency.to?.name ?? "another consultant"}`,
+      detail: dependency.dependency,
+    }));
+
+  return [...overloadFlags, ...delayedDependencyFlags];
 }

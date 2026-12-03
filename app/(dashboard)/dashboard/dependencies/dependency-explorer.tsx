@@ -9,7 +9,7 @@ const FROM_IS_PROVIDER = true;
 
 // this is the dependency logic with the chain within it!!
 
-type Dashboard = ReturnType<typeof getDashboardData>;
+type Dashboard = Awaited<ReturnType<typeof getDashboardData>>;
 type Dep = Dashboard["dependencies"][number];
 type Person = Dashboard["consultants"][number];
 type Risk = "low" | "medium" | "high";

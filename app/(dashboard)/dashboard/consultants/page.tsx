@@ -7,8 +7,8 @@ const statusStyles = {
   overwhelmed: "bg-red-100 text-red-800",
 };
 
-export default function ConsultantsPage() {
-  const dashboard = getDashboardData();
+export default async function ConsultantsPage() {
+  const dashboard = await getDashboardData();
 
   return (
     <main className="space-y-5 px-4 py-6 lg:px-8">

@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uuid, integer, pgEnum } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, uuid, integer, pgEnum, uniqueIndex } from "drizzle-orm/pg-core";
 import { users } from "./auth";
 
 export const consultantStatusEnum = pgEnum("consultant_status", [
@@ -19,7 +19,9 @@ export const consultants = pgTable("consultants", {
   bio: text("bio"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (table) => ({
+  userUnique: uniqueIndex("consultants_user_id_unique").on(table.userId),
+}));
 
 // Free-text-free skills taxonomy so skills can be filtered/reported on.
 export const skills = pgTable("skills", {

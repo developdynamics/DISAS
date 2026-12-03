@@ -10,9 +10,9 @@ const statusStyles = {
   overwhelmed: "bg-red-100 text-red-800",
 };
 
-export default function DashboardPage() {
-  const dashboard = getDashboardData();
-  const flags = getCapacityFlags();
+export default async function DashboardPage() {
+  const dashboard = await getDashboardData();
+  const flags = getCapacityFlags(dashboard);
 
   return (
     <main className="space-y-5 px-4 py-6 lg:px-8">

@@ -7,8 +7,8 @@ const domainLabels = {
   internal_ops: "Internal Ops",
 };
 
-export default function WorkstreamsPage() {
-  const dashboard = getDashboardData();
+export default async function WorkstreamsPage() {
+  const dashboard = await getDashboardData();
 
   return (
     <main className="space-y-5 px-4 py-6 lg:px-8">

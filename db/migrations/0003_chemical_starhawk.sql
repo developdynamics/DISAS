@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX IF NOT EXISTS "leave_balances_consultant_type_year_unique" ON "leave_balances" USING btree ("consultant_id","leave_type","year");

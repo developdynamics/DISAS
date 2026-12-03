@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uuid, pgEnum, primaryKey, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, uuid, pgEnum, primaryKey, integer, uniqueIndex } from "drizzle-orm/pg-core";
 
 // Roles that drive DISAS permission checks throughout the app.
 // admin      – full access, manages users/permissions
@@ -8,7 +8,8 @@ export const userRoleEnum = pgEnum("user_role", ["admin", "manager", "consultant
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull(),
+  // Auth.js email sign-in can create a user without a display name.
+  name: text("name"),
   email: text("email").notNull().unique(),
   emailVerified: timestamp("email_verified", { mode: "date" }),
   image: text("image"),
@@ -31,7 +32,9 @@ export const accounts = pgTable("accounts", {
   scope: text("scope"),
   id_token: text("id_token"),
   session_state: text("session_state"),
-});
+}, (table) => ({
+  providerAccountUnique: uniqueIndex("accounts_provider_account_unique").on(table.provider, table.providerAccountId),
+}));
 
 export const sessions = pgTable("sessions", {
   sessionToken: text("session_token").primaryKey(),

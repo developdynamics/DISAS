@@ -1,4 +1,4 @@
-import { pgTable, text, uuid, integer, timestamp, pgEnum, real } from "drizzle-orm/pg-core";
+import { pgTable, text, uuid, integer, timestamp, pgEnum, real, uniqueIndex } from "drizzle-orm/pg-core";
 import { consultants } from "./consultants";
 import { outputs } from "./outputs";
 
@@ -31,7 +31,9 @@ export const leaveBalances = pgTable("leave_balances", {
   year: integer("year").notNull(),
   entitledDays: real("entitled_days").notNull(),
   usedDays: real("used_days").notNull().default(0),
-});
+}, (table) => ({
+  consultantTypeYearUnique: uniqueIndex("leave_balances_consultant_type_year_unique").on(table.consultantId, table.leaveType, table.year),
+}));
 
 // --- Risk & Capacity Management flags (concept note §5) ---
 // Recomputed on a schedule / on relevant writes; not the source of truth, just a

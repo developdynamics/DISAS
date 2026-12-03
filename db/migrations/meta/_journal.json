@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796226408955,
+      "tag": "0000_overconfident_the_leader",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796226742373,
+      "tag": "0001_exotic_maximus",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796227162423,
+      "tag": "0002_marvelous_masque",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796227338803,
+      "tag": "0003_chemical_starhawk",
+      "breakpoints": true
+    }
+  ]
+}

@@ -36,11 +36,14 @@ export async function requestLoginLink(formData: FormData) {
 
   try {
     const { signIn } = await import("@/lib/auth");
+    const nextPath = cleanCallbackUrl(parsed.data.callbackUrl);
 
     await signIn("email", {
       email,
-      redirectTo: `/check-email?email=${encodeURIComponent(email)}&next=${encodeURIComponent(cleanCallbackUrl(parsed.data.callbackUrl))}`,
+      redirectTo: nextPath,
+      redirect: false,
     });
+    redirect(`/check-email?email=${encodeURIComponent(email)}&next=${encodeURIComponent(nextPath)}`);
   } catch (error) {
     if (isRedirectError(error)) throw error;
     if (error instanceof AuthError) redirect(`/login?error=auth&email=${encodeURIComponent(email)}`);

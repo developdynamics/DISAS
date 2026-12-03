@@ -7,39 +7,30 @@ For more in-depth details, "DD Internal Systems & Alignment Structure - Concept 
   more information on the system.
 DISAS is an Next.js web based application and a Tyescript using Drizzle ORM as the configuration for the backend.
 
-## What's here
+## Backend status
 
-Whats here is the foundational UI for the whole system.
-The system houses 3 Dashboards: 
-    1.Admin Dashboard /dashboard     - S.admin and admins have access to this dashboard.
-                                     - It holds most information on the lynchpins.
-    2.Gendashboard    /gendashboard  - This is the common dashboard that all Lynchpins have access to.
-                                     - However, it doesnt have all the information to have some privacy.
-    3.Consultant dash /consultant    - This is the personal dashboard to every Lynchpin.
-                                     - This holds the calender outputs and everything from every lynchpin.
-                           
+The repository includes a Neon/Postgres schema and authenticated API routes for consultants, users, workstreams and activities, dependencies, capacity allocations, alignment records, leave, and internal service and operational requests. Apply the database migrations before using those routes.
 
-It also has a separate DEVELOPER'S PANEL, this is specifically for the developer to monitor the traffic, 
-  errors/technical errors and server errors, and this will be heavily backed by SENTRY.
+Magic-link authentication uses Auth.js and Resend SMTP. Only `@dd.africa` addresses can request links. Set `INITIAL_ADMIN_EMAIL` to the first admin's address before that person signs in.
+Set both `AUTH_URL` and `NEXTAUTH_URL` to the app's public origin in deployment; `AUTH_URL` is also used by Auth.js to trust the configured host.
 
-A lynchpin's profile is also available, this is the personal lynchpin profile for them to edit, add, remove
-  the details from/to the profile.
+Sentry captures browser and server errors when `NEXT_PUBLIC_SENTRY_DSN` is configured. Source-map uploads during builds additionally need `SENTRY_ORG`, `SENTRY_PROJECT`, and `SENTRY_AUTH_TOKEN`. To display unresolved issues in the admin-only developer panel, set `SENTRY_API_TOKEN` to a separate token with the `event:read` scope.
 
-
-## What's NOT here yet (by design)
-
-Whats not here is the main backend system behind the UI and some more features.
-The build progresses on a monthly style, so for more details find them in
-  "DISAS (DD Internal Systems & Alignment) Developer’s Development Workplan".
+Cloudflare R2 and Google Calendar variables are reserved for future integrations; their application flows are not implemented yet. Consult the DISAS developer workplan for planned features.
 
 ## Getting started
 
-```bash     
-npm install                  # do this to make sure you have installed all dependencies within your environment
-cp .env.example .env.local   # to fill in NeonDB, NextAuth, Resend, Sentry, R2 keys
-npm run db:generate          # to generate SQL migrations from the schema
-npm run db:migrate           # to apply them to your Neon database      (incase you need the directives)
-npm run dev                  # ofc this is to run the build
+```bash
+npm install
+mkdir -p env
+cp .env.example env/.env.local
+ln -s env/.env.local .env.local # Next.js reads root .env.local; this link points to the ignored env folder
+npm exec auth secret           # generates a secret in the root .env.local link
+npm run db:check                # verify Neon connectivity without printing credentials
+npm run db:migrate              # apply committed migrations using DIRECT_URL or Neon CLI's DATABASE_URL_UNPOOLED
+npm run dev
 ```
+
+Set the Neon and Resend values in `env/.env.local` before starting the app. Run `npm run db:generate` after changing the Drizzle schema, then commit the generated migration files.
 
 

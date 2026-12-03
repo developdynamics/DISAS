@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, KeyboardEvent } from "react";
+import type { ChangeEvent, FormEvent, KeyboardEvent } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import {
-  AlertTriangle,
   BriefcaseBusiness,
   CalendarDays,
   Check,
@@ -17,17 +16,14 @@ import {
   Plus,
   Save,
   UserRound,
-  Video,
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
-import { consultants } from "@/lib/consultants";
-import { LYNCHPIN_PROFILE_STORAGE_KEY, writeStoredLynchpinProfile } from "@/lib/lynchpin-profile-storage";
 
 type WorkspaceView = "dashboard" | "profile";
 type ProfileTab = "overview" | "skills" | "outputs" | "history";
 type SheetType = "leave" | "isr";
-type PersonStatus = "Active" | "On leave";
+type PersonStatus = "Active" | "Out of Office";
 type OutputStatus = "Delayed" | "In progress" | "Not started" | "On track" | "Completed";
 type OutputDomain = "Pillar" | "Client" | "Internal Ops";
 type IsrCategory = "Pillar I" | "Pillar II" | "Pillar III" | "Admin" | "Comms" | "Finance" | "Institutional Stewardship";
@@ -40,6 +36,7 @@ type Skill = {
 };
 
 type Person = {
+  id?: string;
   name: string;
   initials: string;
   photoUrl?: string;
@@ -66,26 +63,9 @@ type Output = {
   domain: OutputDomain;
   status: OutputStatus;
   deadline: string;
+  score: number;
+  timeRequirementHours: number;
   activities: Activity[];
-};
-
-type WeekItem = {
-  title: string;
-  start?: string;
-  end?: string;
-  location?: string;
-  provider?: string;
-  url?: string;
-  due?: boolean;
-  allDay?: boolean;
-};
-
-type WeekDay = {
-  day: string;
-  date: string;
-  full: string;
-  today?: boolean;
-  items: WeekItem[];
 };
 
 type AssignedTicket = {
@@ -100,6 +80,28 @@ type AssignedTicket = {
   status: IsrStatus;
   opened: string;
 };
+
+type LeaveRequest = {
+  id: string;
+  leaveType: string;
+  startDate: string;
+  endDate: string;
+  workloadSupportNote: string | null;
+  status: "pending_manager" | "pending_hr" | "approved" | "declined" | "adjustment_requested";
+  managerNote: string | null;
+  hrNote: string | null;
+};
+
+type LeaveResubmission = Pick<LeaveRequest, "leaveType" | "startDate" | "endDate" | "workloadSupportNote">;
+
+function dateInputValue(value: string) {
+  return value.slice(0, 10);
+}
+
+function displayDate(value: string) {
+  const date = dateInputValue(value);
+  return new Date(`${date}T00:00:00.000Z`).toLocaleDateString("en", { day: "numeric", month: "short", timeZone: "UTC" });
+}
 
 const isrCategories: IsrCategory[] = ["Pillar I", "Pillar II", "Pillar III", "Admin", "Comms", "Finance", "Institutional Stewardship"];
 
@@ -124,182 +126,6 @@ const seedPerson: Person = {
   ],
 };
 
-const seedOutputs: Output[] = [
-  {
-    id: "portfolio-dashboard",
-    name: "Portfolio dashboard rollout",
-    domain: "Client",
-    status: "Delayed",
-    deadline: "Sept 26",
-    activities: [
-      { id: "dashboard-ia", name: "Lock dashboard information architecture", done: true },
-      { id: "data-model", name: "Validate portfolio data model", done: true },
-      { id: "dependency-view", name: "Finalise dependency view", done: false },
-      { id: "qa-pass", name: "Run usability QA pass", done: false },
-      { id: "handover", name: "Prepare rollout handover", done: false },
-    ],
-  },
-  {
-    id: "disas-requirements",
-    name: "DISAS requirements tracker",
-    domain: "Pillar",
-    status: "In progress",
-    deadline: "Sept 30",
-    activities: [
-      { id: "requirements-map", name: "Map current requirements", done: true },
-      { id: "user-stories", name: "Write user stories", done: false },
-      { id: "priority-review", name: "Review priority sequence", done: false },
-    ],
-  },
-  {
-    id: "imm-workshop",
-    name: "IMM pilot workshop",
-    domain: "Client",
-    status: "In progress",
-    deadline: "Oct 3",
-    activities: [
-      { id: "workshop-flow", name: "Shape workshop flow", done: true },
-      { id: "prototype-clickthrough", name: "Prepare prototype clickthrough", done: true },
-      { id: "participant-list", name: "Confirm participant list", done: false },
-      { id: "feedback-loop", name: "Set feedback capture loop", done: false },
-    ],
-  },
-  {
-    id: "product-analytics",
-    name: "Product analytics baseline",
-    domain: "Pillar",
-    status: "Not started",
-    deadline: "Oct 9",
-    activities: [
-      { id: "analytics-events", name: "Define analytics events", done: false },
-      { id: "baseline-metrics", name: "Publish baseline metrics", done: false },
-    ],
-  },
-  {
-    id: "data-quality",
-    name: "Data quality review",
-    domain: "Client",
-    status: "On track",
-    deadline: "Oct 14",
-    activities: [{ id: "validate-records", name: "Validate imported records", done: true }],
-  },
-  {
-    id: "systems-maintenance",
-    name: "DISAS systems maintenance",
-    domain: "Internal Ops",
-    status: "On track",
-    deadline: "Recurring",
-    activities: [
-      { id: "triage-issues", name: "Triage product issues", done: true },
-      { id: "ship-fixes", name: "Ship priority fixes", done: false },
-    ],
-  },
-];
-
-const weekDays: WeekDay[] = [
-  {
-    day: "Mon",
-    date: "12",
-    full: "Monday 12 Oct",
-    items: [
-      { title: "Home", allDay: true, location: "Home" },
-      { title: "DD RETREAT 2026", start: "08:00", end: "16:30", location: "25 Dik Dik Gardens" },
-      { title: "DD's Culture, Processes & Practices Bi-Weekly's In-Person", start: "09:30", end: "11:00", location: "25 Dik Dik Gardens" },
-      { title: "Reminder to fill in the Daily Plan", due: true },
-    ],
-  },
-  {
-    day: "Tue",
-    date: "13",
-    full: "Tuesday 13 Oct",
-    items: [
-      { title: "Office", allDay: true, location: "Office" },
-      { title: "DD RETREAT 2026 | DAY 2", start: "08:00", end: "16:30", location: "25 Dik Dik Gardens" },
-    ],
-  },
-  {
-    day: "Wed",
-    date: "14",
-    full: "Wednesday 14 Oct",
-    today: true,
-    items: [
-      { title: "Home", allDay: true, location: "Home" },
-      { title: "DD RETREAT 2026 | DAY 3", start: "08:00", end: "16:30", location: "25 Dik Dik Gardens" },
-    ],
-  },
-  {
-    day: "Thu",
-    date: "15",
-    full: "Thursday 15 Oct",
-    items: [
-      { title: "Comms Weekly Touchbase", start: "09:00", end: "09:50", provider: "Google Meet", url: "https://meet.google.com/dis-comms-touch" },
-      { title: "DISAS Product/Data Sync", start: "11:00", end: "11:45", provider: "Google Meet", url: "https://meet.google.com/dis-product-sync" },
-      { title: "DD Dashboard Dependency Review", start: "14:00", end: "14:30", provider: "Google Meet", url: "https://meet.google.com/dis-dep-review" },
-      { title: "People & Performance Check-in", start: "15:30", end: "16:00", provider: "Google Meet", url: "https://meet.google.com/dis-people-check" },
-    ],
-  },
-  {
-    day: "Fri",
-    date: "16",
-    full: "Friday 16 Oct",
-    items: [
-      { title: "Focus Friday | Meeting-Free Day", start: "07:00", end: "19:00" },
-      { title: "Reminder to fill in the Daily Plan", start: "17:00", end: "17:50" },
-    ],
-  },
-  {
-    day: "Sat",
-    date: "17",
-    full: "Saturday 17 Oct",
-    items: [],
-  },
-  {
-    day: "Sun",
-    date: "18",
-    full: "Sunday 18 Oct",
-    items: [],
-  },
-];
-
-const assignedTickets: AssignedTicket[] = [
-  {
-    id: "isr-phelsia-sync",
-    requestor: "Phelsia Achieng",
-    requestorInitials: "PA",
-    category: "Pillar I",
-    assignee: "Zaki James Mng'onda",
-    assigneeInitials: "ZJ",
-    subject: "Policy tracker sync is failing",
-    detail: "Airtable updates are not landing in the dashboard view.",
-    status: "Open",
-    opened: "Today",
-  },
-  {
-    id: "isr-nyawira-dashboard",
-    requestor: "Nyawira Wachira",
-    requestorInitials: "NW",
-    category: "Comms",
-    assignee: "Zaki James Mng'onda",
-    assigneeInitials: "ZJ",
-    subject: "Client deck data extract",
-    detail: "Needs a clean CSV from the portfolio dashboard for Thursday's comms review.",
-    status: "In progress",
-    opened: "Yesterday",
-  },
-  {
-    id: "isr-wanjiru-access",
-    requestor: "Wanjiru Gitua",
-    requestorInitials: "WG",
-    category: "Admin",
-    assignee: "Zaki James Mng'onda",
-    assigneeInitials: "ZJ",
-    subject: "Knowledge base permissions",
-    detail: "New evidence folders need role-based access before the retreat closeout.",
-    status: "Open",
-    opened: "2 days ago",
-  },
-];
-
 const profileTabs: Array<{ id: ProfileTab; label: string; icon: LucideIcon }> = [
   { id: "overview", label: "Overview", icon: UserRound },
   { id: "skills", label: "Skills & competencies", icon: Gauge },
@@ -308,7 +134,7 @@ const profileTabs: Array<{ id: ProfileTab; label: string; icon: LucideIcon }> = 
 ];
 
 const pillarOptions = ["Cross-Pillar - Product/Data", "Institutional Backbone", "Pillar 1 - Insights Hub", "Pillar 2 - Innovation Lab", "Pillar 3 - Investment Catalyst"];
-const statusOptions: PersonStatus[] = ["Active", "On leave"];
+const statusOptions: PersonStatus[] = ["Active", "Out of Office"];
 
 function clonePerson(person: Person): Person {
   return {
@@ -366,8 +192,64 @@ function progressColor(percent: number) {
   return "bg-neutral-300";
 }
 
-function persistPerson(person: Person) {
-  writeStoredLynchpinProfile(person);
+function personFromApi(profile: any): Person {
+  const name = profile.user?.name?.trim() || profile.user?.email?.split("@")[0] || "Lynchpin";
+  const status: PersonStatus = profile.status === "on_leave" ? "Out of Office" : "Active";
+  return {
+    id: profile.id,
+    name,
+    initials: name.split(/\s+/).filter(Boolean).slice(0, 2).map((part: string) => part[0]?.toUpperCase()).join("") || "??",
+    photoUrl: profile.user?.image ?? undefined,
+    title: profile.jobTitle || "Lynchpin",
+    pillar: profile.organisationalAlignment || "Not set",
+    capacity: profile.weeklyCapacityHours ?? 40,
+    status,
+    email: profile.user?.email ?? "",
+    joined: profile.createdAt ? new Date(profile.createdAt).toLocaleDateString("en", { month: "long", year: "numeric" }) : "",
+    bio: profile.bio ?? "",
+    expertise: profile.expertise ?? [],
+    skills: (profile.skills ?? []).map((skill: any) => ({ id: skill.id, name: skill.name, level: skill.proficiency ?? 3 })),
+  };
+}
+
+function ticketsFromApi(rows: any[], directory: Array<{ id: string; name: string; initials: string; role: string }>): AssignedTicket[] {
+  const personById = new Map(directory.map((person) => [person.id, person]));
+  return rows.map((ticket) => {
+    const requester = personById.get(ticket.requesterId);
+    const assignee = personById.get(ticket.assignedToId);
+    const status: IsrStatus = ticket.status === "in_progress" ? "In progress" : ticket.status === "resolved" || ticket.status === "closed" ? "Resolved" : "Open";
+    return {
+      id: ticket.id,
+      requestor: requester?.name ?? "Lynchpin",
+      requestorInitials: requester?.initials ?? "??",
+      category: (ticket.category ?? "Admin") as IsrCategory,
+      assignee: assignee?.name ?? "Unassigned",
+      assigneeInitials: assignee?.initials ?? "??",
+      subject: ticket.subject,
+      detail: ticket.description,
+      status,
+      opened: ticket.createdAt ? new Date(ticket.createdAt).toLocaleDateString("en", { month: "short", day: "numeric" }) : "",
+    };
+  });
+}
+
+function outputFromApi(output: any): Output {
+  const domain: OutputDomain = output.domain === "pillar" ? "Pillar" : output.domain === "client" ? "Client" : "Internal Ops";
+  const status: OutputStatus = output.status === "completed" ? "Completed"
+    : output.status === "delayed" ? "Delayed"
+      : output.status === "in_progress" ? "In progress"
+        : output.status === "cancelled" ? "Completed" : "Not started";
+  const deadline = output.deadline ? new Date(output.deadline).toLocaleDateString("en", { month: "short", day: "numeric" }) : "Not set";
+  return {
+    id: output.id,
+    name: output.name,
+    domain,
+    status,
+    deadline,
+    score: output.workloadScore ?? 0,
+    timeRequirementHours: output.timeRequirementHours ?? 0,
+    activities: (output.activities ?? []).map((activity: any) => ({ id: activity.id, name: activity.name, done: activity.status === "completed" })),
+  };
 }
 
 export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?: WorkspaceView } = {}) {
@@ -376,10 +258,16 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Person | null>(null);
   const [profileTab, setProfileTab] = useState<ProfileTab>("overview");
-  const [outputs, setOutputs] = useState<Output[]>(seedOutputs);
+  const [outputs, setOutputs] = useState<Output[]>([]);
+  const [tickets, setTickets] = useState<AssignedTicket[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [leaveBalances, setLeaveBalances] = useState<Array<{ leaveType: string; year: number; entitledDays: number; usedDays: number }>>([]);
   const [openOutputs, setOpenOutputs] = useState<string[]>([]);
   const [sheet, setSheet] = useState<SheetType | null>(null);
   const [toast, setToast] = useState("");
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState(false);
+  const [profileHydrated, setProfileHydrated] = useState(false);
   const [skillName, setSkillName] = useState("");
   const [skillLevel, setSkillLevel] = useState(3);
   const [expertiseName, setExpertiseName] = useState("");
@@ -401,17 +289,79 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
   );
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(LYNCHPIN_PROFILE_STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as { person?: Person };
-      if (parsed.person) {
-        setPerson(parsed.person);
+    let cancelled = false;
+    async function loadWorkspace() {
+      try {
+        const [profileResponse, outputsResponse, balancesResponse, leaveRequestsResponse] = await Promise.all([
+          fetch("/api/consultants/me", { cache: "no-store" }),
+          fetch("/api/workstreams", { cache: "no-store" }),
+          fetch("/api/leave/balances", { cache: "no-store" }),
+          fetch("/api/leave", { cache: "no-store" }),
+        ]);
+        if (!profileResponse.ok) throw new Error("Could not load your consultant profile");
+        const profile = await profileResponse.json();
+        const nextPerson = personFromApi(profile);
+        if (cancelled) return;
+        setPerson(nextPerson);
+        setForm({
+          title: nextPerson.title,
+          pillar: nextPerson.pillar,
+          capacity: String(nextPerson.capacity),
+          status: nextPerson.status,
+          bio: nextPerson.bio,
+        });
+        if (outputsResponse.ok) {
+          const rows = await outputsResponse.json();
+          if (!cancelled) setOutputs(rows.map(outputFromApi));
+        }
+        if (balancesResponse.ok) {
+          const rows = await balancesResponse.json();
+          if (!cancelled) setLeaveBalances(rows);
+        }
+        if (leaveRequestsResponse.ok) {
+          const rows = await leaveRequestsResponse.json();
+          if (!cancelled) setLeaveRequests(rows);
+        }
+        const [directoryResponse, ticketResponse] = await Promise.all([
+          fetch("/api/consultants/directory", { cache: "no-store" }),
+          fetch("/api/isr", { cache: "no-store" }),
+        ]);
+        if (directoryResponse.ok && ticketResponse.ok) {
+          const [directory, ticketRows] = await Promise.all([directoryResponse.json(), ticketResponse.json()]);
+          if (!cancelled) setTickets(ticketsFromApi(ticketRows.filter((item: any) => item.assignedToId === profile.id), directory));
+        }
+        setProfileHydrated(true);
+      } catch {
+        if (!cancelled) setProfileError(true);
+      } finally {
+        if (!cancelled) setProfileLoading(false);
       }
-    } catch {
-      setPerson(seedPerson);
     }
+    void loadWorkspace();
+    return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (!profileHydrated) return;
+    const timer = window.setTimeout(async () => {
+      const response = await fetch("/api/consultants/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: person.name,
+          jobTitle: person.title,
+          organisationalAlignment: person.pillar,
+          weeklyCapacityHours: person.capacity,
+          status: person.status === "Out of Office" ? "on_leave" : "active",
+          bio: person.bio,
+          skills: person.skills.map((skill) => ({ name: skill.name, proficiency: skill.level })),
+          expertise: person.expertise,
+        }),
+      });
+      if (!response.ok) showToast("Profile changes could not be saved");
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [person, profileHydrated]);
 
   useEffect(() => {
     return () => {
@@ -468,14 +418,12 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
     setPerson(nextPerson);
     setDraft(null);
     setEditing(false);
-    persistPerson(nextPerson);
     showToast("Profile updated");
   }
 
   function updatePhotoUrl(photoUrl?: string) {
     setPerson((current) => {
       const nextPerson = { ...current, photoUrl };
-      persistPerson(nextPerson);
       return nextPerson;
     });
   }
@@ -563,19 +511,22 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
     setOpenOutputs((current) => (current.includes(outputId) ? current.filter((id) => id !== outputId) : [...current, outputId]));
   }
 
-  function toggleActivity(outputId: string, activityId: string) {
-    setOutputs((current) =>
-      current.map((output) =>
-        output.id === outputId
-          ? {
-              ...output,
-              activities: output.activities.map((activity) =>
-                activity.id === activityId ? { ...activity, done: !activity.done } : activity
-              ),
-            }
-          : output
-      )
-    );
+  async function toggleActivity(outputId: string, activityId: string) {
+    const output = outputs.find((item) => item.id === outputId);
+    const activity = output?.activities.find((item) => item.id === activityId);
+    if (!activity) return;
+    const response = await fetch(`/api/workstreams/${outputId}/activities/${activityId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: activity.done ? "in_progress" : "completed" }),
+    });
+    if (!response.ok) {
+      showToast("You can only update activities assigned to you");
+      return;
+    }
+    setOutputs((current) => current.map((item) => item.id === outputId
+      ? { ...item, activities: item.activities.map((entry) => entry.id === activityId ? { ...entry, done: !entry.done } : entry) }
+      : item));
   }
 
   function openSheet(nextSheet: SheetType, trigger: HTMLButtonElement | null) {
@@ -588,9 +539,38 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
     window.setTimeout(() => sheetTrigger.current?.focus(), 0);
   }
 
-  function submitSheet(message: string) {
+  function submitSheet(message: string, leaveRequest?: LeaveRequest) {
+    if (leaveRequest) setLeaveRequests((current) => [leaveRequest, ...current.filter((item) => item.id !== leaveRequest.id)]);
     closeSheet();
     showToast(message);
+  }
+
+  async function resubmitLeaveRequest(id: string, values: LeaveResubmission) {
+    try {
+      const response = await fetch(`/api/leave/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "resubmit", ...values }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showToast(result.error ?? "Out of Office request could not be resubmitted");
+        return false;
+      }
+      setLeaveRequests((current) => current.map((item) => item.id === id ? result : item));
+      showToast("Out of Office request resubmitted to your manager");
+      return true;
+    } catch {
+      showToast("Connection error. Try again.");
+      return false;
+    }
+  }
+
+  if (profileLoading) {
+    return <main className="grid min-h-screen place-items-center bg-[var(--bg)] p-6 text-sm text-[var(--ink-soft)]">Loading your DISAS profile…</main>;
+  }
+  if (profileError) {
+    return <main className="grid min-h-screen place-items-center bg-[var(--bg)] p-6 text-center text-sm text-[var(--ink-soft)]">Your profile could not be loaded. Check the database connection, then reload.</main>;
   }
 
   return (
@@ -601,11 +581,15 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
         <DashboardView
           person={person}
           outputs={outputs}
+          tickets={tickets}
+          leaveRequests={leaveRequests}
+          leaveBalances={leaveBalances}
           openOutputs={openOutputs}
           totalActivities={totalActivities}
           doneActivities={doneActivities}
           goProfile={() => goView("profile")}
           openSheet={openSheet}
+          resubmitLeaveRequest={resubmitLeaveRequest}
           toggleOutput={toggleOutput}
           toggleActivity={toggleActivity}
         />
@@ -706,25 +690,37 @@ function TopWorkspaceNav({
 function DashboardView({
   person,
   outputs,
+  tickets,
+  leaveRequests,
+  leaveBalances,
   openOutputs,
   totalActivities,
   doneActivities,
   goProfile,
   openSheet,
+  resubmitLeaveRequest,
   toggleOutput,
   toggleActivity,
 }: {
   person: Person;
   outputs: Output[];
+  tickets: AssignedTicket[];
+  leaveRequests: LeaveRequest[];
+  leaveBalances: Array<{ leaveType: string; year: number; entitledDays: number; usedDays: number }>;
   openOutputs: string[];
   totalActivities: number;
   doneActivities: number;
   goProfile: () => void;
   openSheet: (sheet: SheetType, trigger: HTMLButtonElement | null) => void;
+  resubmitLeaveRequest: (id: string, values: LeaveResubmission) => Promise<boolean>;
   toggleOutput: (outputId: string) => void;
   toggleActivity: (outputId: string, activityId: string) => void;
 }) {
   const activeOutputs = outputs.filter((output) => output.status !== "Completed").length;
+  const workloadScore = outputs.reduce((total, output) => total + output.score, 0);
+  const loadLabel = workloadScore <= 8 ? "Low load" : workloadScore <= 20 ? "Balanced" : workloadScore <= 32 ? "High load" : "Overwhelmed";
+  const annualLeave = leaveBalances.find((balance) => balance.leaveType === "annual" && balance.year === new Date().getFullYear());
+  const upcomingOutputs = outputs.filter((output) => output.deadline !== "Not set" && output.status !== "Completed").slice(0, 4);
 
   return (
     <div className="mx-auto max-w-[1180px] space-y-5 px-4 pb-20 pt-6 sm:px-6">
@@ -752,61 +748,61 @@ function DashboardView({
             className="inline-flex items-center gap-2 rounded-[8px] bg-dd-black px-3 py-2 text-sm font-medium text-white transition hover:bg-dd-red"
           >
             <Plus className="size-4" aria-hidden="true" />
-            Request leave
+            Request Out of Office
           </button>
-        </div>
-      </section>
-
-      <section className="rounded-[10px] border border-[var(--orange-soft)] bg-[var(--orange-soft)] p-4">
-        <div className="flex gap-3">
-          <AlertTriangle className="mt-0.5 size-[18px] shrink-0 text-[var(--orange)]" aria-hidden="true" />
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--ink)]">Your workload has been "high load" for 9 days</h2>
-            <p className="mt-1 text-sm leading-6 text-[var(--ink-soft)]">
-              Two high-urgency Client outputs are due the same week. Worth flagging to your pillar lead before it tips into overwhelmed.
-            </p>
-          </div>
         </div>
       </section>
 
       <section className="grid gap-[14px] min-[800px]:grid-cols-[1.3fr_1fr_1fr]">
         <StatCard>
           <div className="flex items-center gap-4">
-            <Ring value={27} max={40} />
+            <Ring value={Math.min(workloadScore, 40)} max={40} />
             <div>
-              <p className="text-sm font-semibold text-[var(--orange)]">High load</p>
-              <p className="mt-1 text-xs leading-5 text-[var(--ink-soft)]">Complexity 3 - Urgency 5 - Stakeholder 5 - {totalActivities} activities</p>
+              <p className="text-sm font-semibold text-[var(--orange)]">{loadLabel}</p>
+              <p className="mt-1 text-xs leading-5 text-[var(--ink-soft)]">Workload score from {outputs.length} assigned outputs and {totalActivities} activities</p>
             </div>
           </div>
         </StatCard>
         <StatCard>
           <p className="font-mono text-3xl font-semibold">{activeOutputs}</p>
           <p className="mt-1 text-sm font-medium">Active outputs</p>
-          <p className="text-xs text-[var(--ink-soft)]">3 completed this quarter</p>
+          <p className="text-xs text-[var(--ink-soft)]">{doneActivities} activities completed</p>
         </StatCard>
         <StatCard>
-          <p className="font-mono text-3xl font-semibold">4 / 18</p>
-          <p className="mt-1 text-sm font-medium">Annual leave days used</p>
-          <p className="text-xs text-[var(--teal)]">Next leave in 41 days</p>
+          <p className="font-mono text-3xl font-semibold">{annualLeave?.usedDays ?? 0} / {annualLeave?.entitledDays ?? 0}</p>
+          <p className="mt-1 text-sm font-medium">Annual days used</p>
+          <p className="text-xs text-[var(--teal)]">{annualLeave ? `Balance year ${annualLeave.year}` : "No annual balance recorded"}</p>
         </StatCard>
       </section>
 
       <section className="rounded-[12px] border border-[var(--rule)] bg-[var(--panel)] p-[18px] shadow-[var(--shadow)]">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-lg font-semibold">This week</h2>
-            <p className="text-sm text-[var(--ink-soft)]">Mon 12 Oct - Sun 18 Oct - click a day for its meetings</p>
+            <h2 className="text-lg font-semibold">Upcoming output deadlines</h2>
+            <p className="text-sm text-[var(--ink-soft)]">Deadlines from your assigned work</p>
           </div>
           <p className="text-xs font-medium text-[var(--ink-soft)]">{doneActivities}/{totalActivities} activities checked</p>
         </div>
-        <WeekStrip days={weekDays} />
+        <div className="mt-4 divide-y divide-[var(--rule)]">
+          {upcomingOutputs.length ? upcomingOutputs.map((output) => (
+            <div key={output.id} className="flex items-center justify-between gap-4 py-3 text-sm">
+              <span className="font-medium">{output.name}</span>
+              <span className="shrink-0 text-[var(--ink-soft)]">{output.deadline}</span>
+            </div>
+          )) : <p className="py-3 text-sm text-[var(--ink-soft)]">No active outputs with deadlines are assigned to you.</p>}
+        </div>
       </section>
 
-      <AssignedTicketsPanel tickets={assignedTickets} />
+      <AssignedTicketsPanel tickets={tickets} />
 
       <section className="grid gap-5 min-[900px]:grid-cols-[1fr_340px]">
         <OutputsAccordion outputs={outputs} openOutputs={openOutputs} toggleOutput={toggleOutput} toggleActivity={toggleActivity} />
-        <DashboardSidebar openSheet={openSheet} />
+        <DashboardSidebar
+          openSheet={openSheet}
+          leaveBalances={leaveBalances}
+          leaveRequests={leaveRequests}
+          resubmitLeaveRequest={resubmitLeaveRequest}
+        />
       </section>
     </div>
   );
@@ -928,172 +924,124 @@ function AssignedTicketsPanel({ tickets }: { tickets: AssignedTicket[] }) {
   );
 }
 
-function WeekStrip({ days }: { days: WeekDay[] }) {
-  const [openDay, setOpenDay] = useState<number | null>(null);
-  const dayRefs = useRef<Array<HTMLButtonElement | null>>([]);
-
-  useEffect(() => {
-    function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === "Escape" && openDay !== null) {
-        const closing = openDay;
-        setOpenDay(null);
-        window.requestAnimationFrame(() => dayRefs.current[closing]?.focus());
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [openDay]);
-
-  function closePanel() {
-    const closing = openDay;
-    setOpenDay(null);
-    if (closing !== null) {
-      window.requestAnimationFrame(() => dayRefs.current[closing]?.focus());
-    }
-  }
-
-  function moveFocus(index: number, direction: -1 | 1) {
-    const next = (index + direction + days.length) % days.length;
-    dayRefs.current[next]?.focus();
-  }
-
-  const selectedDay = openDay === null ? null : days[openDay];
-
-  return (
-    <div className="mt-4">
-      <div role="group" aria-label="Days this week" className="flex gap-2.5 overflow-x-auto pb-1">
-        {days.map((day, index) => {
-          const events = day.items.filter((item) => !item.due).length;
-          const deadlines = day.items.filter((item) => item.due).length;
-          const selected = openDay === index;
-
-          return (
-            <button
-              key={`${day.day}-${day.date}`}
-              ref={(node) => {
-                dayRefs.current[index] = node;
-              }}
-              type="button"
-              aria-expanded={selected}
-              aria-controls="week-day-panel"
-              onClick={() => setOpenDay((current) => (current === index ? null : index))}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowLeft") {
-                  event.preventDefault();
-                  moveFocus(index, -1);
-                }
-                if (event.key === "ArrowRight") {
-                  event.preventDefault();
-                  moveFocus(index, 1);
-                }
-              }}
-              className={`w-[118px] shrink-0 rounded-[10px] border bg-[var(--panel-2)] p-3 text-left transition hover:border-[var(--rule-strong)] ${
-                selected ? "border-[#d10d0d] bg-[var(--red-soft)] shadow-[inset_0_0_0_2px_#d10d0d]" : day.today ? "border-[#188038] bg-[var(--teal-soft)]" : "border-[var(--rule)]"
-              }`}
-            >
-              <span className={`block text-xs font-semibold ${selected ? "text-[#d10d0d]" : day.today ? "text-[#188038]" : "text-[var(--ink-soft)]"}`}>
-                {day.day} {day.date}
-              </span>
-              <span className="mt-3 block min-h-10 text-[11.5px] leading-5">
-                {events ? <span className="block text-neutral-700 dark:text-[var(--ink)]">{events} {events === 1 ? "event" : "events"}</span> : null}
-                {deadlines ? <span className="block font-medium text-dd-red">{deadlines} {deadlines === 1 ? "deadline" : "deadlines"}</span> : null}
-                {!events && !deadlines ? <span className="italic text-[var(--ink-faint)]">Nothing scheduled</span> : null}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {selectedDay ? (
-        <div id="week-day-panel" role="region" aria-live="polite" className="mt-3 rounded-[10px] border border-[var(--rule)] bg-[var(--panel)] px-4 py-3">
-          <div className="flex items-center justify-between gap-3 pb-1">
-            <h3 className="text-sm font-semibold">{selectedDay.full}</h3>
-            <button type="button" onClick={closePanel} className="rounded-md border border-[var(--rule)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-soft)] transition hover:bg-[var(--panel-2)]">
-              Close
-            </button>
-          </div>
-
-          {selectedDay.items.length ? (
-            <div className="divide-y divide-[var(--rule)]">
-              {selectedDay.items.map((item) => (
-                <div key={`${selectedDay.full}-${item.title}-${item.start ?? "due"}`} className={`flex gap-3 py-3 ${item.due ? "text-dd-red" : ""}`}>
-                  <span className="w-[98px] shrink-0 font-mono text-xs font-semibold text-[var(--ink-soft)]">
-                    {item.due ? "Due" : item.allDay ? "All day" : `${item.start} - ${item.end}`}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{item.title}</span>
-                    {item.location || item.provider ? (
-                      <span className="mt-0.5 block truncate text-[11.5px] text-[var(--ink-soft)]">
-                        {item.provider ?? item.location}
-                        {item.url ? ` - ${item.url.replace("https://", "")}` : null}
-                      </span>
-                    ) : null}
-                  </span>
-                  {item.url ? (
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Join ${item.title} on ${item.provider ?? "Google Meet"} (opens in a new tab)`}
-	                      title={`Join ${item.title}`}
-	                      className="grid size-9 shrink-0 place-items-center self-center rounded-full bg-[#F4B400] text-neutral-950 no-underline shadow-[0_6px_14px_-9px_rgba(244,180,0,.9)] transition hover:bg-[#FBBC04] hover:shadow-[0_8px_18px_-10px_rgba(244,180,0,1)]"
-                    >
-	                      <Video className="size-4" strokeWidth={2.2} aria-hidden="true" />
-	                      <span className="sr-only">Join</span>
-                    </a>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="border-t border-[var(--rule)] py-3 text-sm italic text-[var(--ink-faint)]">Nothing scheduled.</p>
-          )}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function DashboardSidebar({ openSheet }: { openSheet: (sheet: SheetType, trigger: HTMLButtonElement | null) => void }) {
+function DashboardSidebar({ openSheet, leaveBalances, leaveRequests, resubmitLeaveRequest }: {
+  openSheet: (sheet: SheetType, trigger: HTMLButtonElement | null) => void;
+  leaveBalances: Array<{ leaveType: string; year: number; entitledDays: number; usedDays: number }>;
+  leaveRequests: LeaveRequest[];
+  resubmitLeaveRequest: (id: string, values: LeaveResubmission) => Promise<boolean>;
+}) {
+  const currentYear = new Date().getFullYear();
+  const currentBalances = leaveBalances.filter((balance) => balance.year === currentYear);
   return (
     <aside className="space-y-4">
       <section className="rounded-[12px] border border-[var(--rule)] bg-[var(--panel)] p-[18px] shadow-[var(--shadow)]">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-soft)]">Leave & availability</h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-soft)]">Out of Office & availability</h2>
         <div className="mt-4 space-y-3">
-          <BalanceRow label="Annual" used={4} total={18} />
-          <BalanceRow label="Sick" used={1} total={10} />
-          <BalanceRow label="Study" used={0} total={3} />
+          {["annual", "sick", "study"].map((leaveType) => {
+            const balance = currentBalances.find((item) => item.leaveType === leaveType);
+            return <BalanceRow key={leaveType} label={leaveType[0].toUpperCase() + leaveType.slice(1)} used={balance?.usedDays ?? 0} total={balance?.entitledDays ?? 0} />;
+          })}
         </div>
-        <div className="mt-4 rounded-[10px] border border-[var(--teal-soft)] bg-[var(--teal-soft)] p-3">
-          <div className="flex gap-3">
-            <CalendarDays className="size-5 text-[var(--teal)]" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-semibold text-[var(--ink)]">Nov 18-22 - Annual leave, approved</p>
-              <p className="mt-1 text-xs text-[var(--ink-soft)]">Covered by Wanjiru Gitua</p>
-            </div>
-          </div>
-        </div>
+        {!currentBalances.length ? <p className="mt-3 text-xs text-[var(--ink-faint)]">No Out of Office balances are set for {currentYear}.</p> : null}
       </section>
 
       <section className="rounded-[12px] border border-[var(--rule)] bg-[var(--panel)] p-[18px] shadow-[var(--shadow)]">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-soft)]">Quick actions</h2>
         <div className="mt-3 space-y-2">
-          <ActionButton icon={CalendarDays} label="Request leave" onClick={(event) => openSheet("leave", event.currentTarget)} />
+          <ActionButton icon={CalendarDays} label="Request Out of Office" onClick={(event) => openSheet("leave", event.currentTarget)} />
           <ActionButton icon={Laptop} label="Raise ISR ticket" onClick={(event) => openSheet("isr", event.currentTarget)} />
+        </div>
+      </section>
+
+      <section className="rounded-[12px] border border-[var(--rule)] bg-[var(--panel)] p-[18px] shadow-[var(--shadow)]">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-soft)]">Your Out of Office requests</h2>
+        <div className="mt-3 space-y-3">
+          {leaveRequests.length ? leaveRequests.slice(0, 4).map((request) => (
+            <LeaveRequestCard key={request.id} request={request} onResubmit={resubmitLeaveRequest} />
+          )) : <p className="text-xs text-[var(--ink-faint)]">You have not requested time away.</p>}
         </div>
       </section>
 
       <section className="rounded-[12px] border border-[var(--rule)] bg-[var(--panel)] p-[18px] shadow-[var(--shadow)]">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-soft)]">Recent activity</h2>
         <div className="mt-4 space-y-4">
-          <ActivityDot tone="teal" text="Manager approved your Nov 18-22 leave request" time="2 days ago" />
+          <ActivityDot tone="teal" text="Manager approved your Nov 18-22 Out of Office request" time="2 days ago" />
           <ActivityDot tone="orange" text='"Portfolio dashboard rollout" flagged as delayed' time="3 days ago" />
           <ActivityDot tone="teal" text='"Laptop running slow" moved to in progress' time="5 days ago" />
           <ActivityDot tone="slate" text='You were added to "IMM pilot workshop"' time="1 week ago" />
         </div>
       </section>
     </aside>
+  );
+}
+
+function LeaveRequestCard({ request, onResubmit }: {
+  request: LeaveRequest;
+  onResubmit: (id: string, values: LeaveResubmission) => Promise<boolean>;
+}) {
+  const [leaveType, setLeaveType] = useState(request.leaveType);
+  const [startDate, setStartDate] = useState(dateInputValue(request.startDate));
+  const [endDate, setEndDate] = useState(dateInputValue(request.endDate));
+  const [supportNote, setSupportNote] = useState(request.workloadSupportNote ?? "");
+  const [saving, setSaving] = useState(false);
+  const statusLabel = request.status.replaceAll("_", " ");
+
+  async function submitAdjustment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    await onResubmit(request.id, {
+      leaveType,
+      startDate,
+      endDate,
+      workloadSupportNote: supportNote || null,
+    });
+    setSaving(false);
+  }
+
+  return (
+    <article className="rounded-lg border border-[var(--rule)] bg-[var(--panel-2)] p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold capitalize">{request.leaveType.replaceAll("_", " ")}</p>
+          <p className="mt-1 text-xs text-[var(--ink-soft)]">{displayDate(request.startDate)} – {displayDate(request.endDate)}</p>
+        </div>
+        <span className="rounded-full border border-[var(--rule)] px-2 py-1 text-[10px] font-semibold capitalize text-[var(--ink-soft)]">{statusLabel}</span>
+      </div>
+      {request.status === "adjustment_requested" ? (
+        <form onSubmit={submitAdjustment} className="mt-3 space-y-2 border-t border-[var(--rule)] pt-3">
+          {request.managerNote ? <p className="text-xs leading-5 text-[var(--ink-soft)]">Manager note: {request.managerNote}</p> : null}
+          <label className="block text-xs font-medium text-[var(--ink-soft)]">
+            Type
+            <select value={leaveType} onChange={(event) => setLeaveType(event.target.value)} className="field-input mt-1">
+              <option value="annual">Annual</option>
+              <option value="sick">Sick</option>
+              <option value="compassionate">Compassionate</option>
+              <option value="study">Study</option>
+              <option value="unpaid">Unpaid</option>
+              <option value="off_day">Off-day</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block text-xs font-medium text-[var(--ink-soft)]">
+              Start
+              <input required type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} className="field-input mt-1" />
+            </label>
+            <label className="block text-xs font-medium text-[var(--ink-soft)]">
+              End
+              <input required type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} className="field-input mt-1" />
+            </label>
+          </div>
+          <label className="block text-xs font-medium text-[var(--ink-soft)]">
+            Coverage note
+            <textarea rows={2} value={supportNote} onChange={(event) => setSupportNote(event.target.value)} className="field-input mt-1" />
+          </label>
+          <button type="submit" disabled={saving || !startDate || !endDate || endDate < startDate} className="w-full rounded-md bg-dd-black px-3 py-2 text-xs font-semibold text-white transition hover:bg-dd-red disabled:cursor-not-allowed disabled:opacity-50">
+            {saving ? "Resubmitting…" : "Resubmit for approval"}
+          </button>
+        </form>
+      ) : null}
+    </article>
   );
 }
 
@@ -1564,16 +1512,25 @@ function ActionSheet({
 }: {
   sheet: SheetType;
   closeSheet: () => void;
-  submitSheet: (message: string) => void;
+  submitSheet: (message: string, leaveRequest?: LeaveRequest) => void;
 }) {
   const [ticketCategory, setTicketCategory] = useState<IsrCategory>("Pillar I");
-  const [ticketAssigneeId, setTicketAssigneeId] = useState("zaki-james");
-  const ticketAssignee = consultants.find((consultant) => consultant.id === ticketAssigneeId) ?? consultants[0];
+  const [ticketAssigneeId, setTicketAssigneeId] = useState("");
+  const [directory, setDirectory] = useState<Array<{ id: string; name: string; initials: string; role: string }>>([]);
+  const [leaveType, setLeaveType] = useState("annual");
+  const [leaveStart, setLeaveStart] = useState("");
+  const [leaveEnd, setLeaveEnd] = useState("");
+  const [coverNote, setCoverNote] = useState("");
+  const [subject, setSubject] = useState("");
+  const [description, setDescription] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const ticketAssignee = directory.find((consultant) => consultant.id === ticketAssigneeId) ?? directory[0];
   const sheetDetails = {
     leave: {
-      title: "Request leave",
+      title: "Request Out of Office",
       description: "Goes to your line manager, then HR, for approval.",
-      toast: "Leave request submitted - sent to your manager.",
+      toast: "Out of Office request submitted - sent to your manager.",
     },
     isr: {
       title: "Raise an ISR ticket",
@@ -1581,6 +1538,19 @@ function ActionSheet({
       toast: "ISR ticket submitted.",
     },
   }[sheet];
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/consultants/directory", { cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() : [])
+      .then((rows) => {
+        if (cancelled) return;
+        setDirectory(rows);
+        setTicketAssigneeId((current) => current || rows[0]?.id || "");
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     function handleKeyDown(event: globalThis.KeyboardEvent) {
@@ -1594,11 +1564,46 @@ function ActionSheet({
   useEffect(() => {
     if (sheet === "isr") {
       setTicketCategory("Pillar I");
-      setTicketAssigneeId("zaki-james");
+      setSubject("");
+      setDescription("");
+      setSubmitError("");
+    } else {
+      setLeaveType("annual");
+      setLeaveStart("");
+      setLeaveEnd("");
+      setCoverNote("");
+      setSubmitError("");
     }
   }, [sheet]);
 
-  const submitMessage = sheet === "isr" ? `ISR ticket assigned to ${ticketAssignee.name}.` : sheetDetails.toast;
+  async function submitRequest() {
+    setSubmitting(true);
+    setSubmitError("");
+    const payload = sheet === "leave"
+      ? { leaveType, startDate: leaveStart, endDate: leaveEnd, workloadSupportNote: coverNote }
+      : { subject, description, category: ticketCategory, assignedToId: ticketAssigneeId || null };
+    try {
+      const response = await fetch(sheet === "leave" ? "/api/leave" : "/api/isr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        setSubmitError(result.error ?? "Request could not be submitted.");
+        return;
+      }
+      const created = await response.json().catch(() => undefined);
+      submitSheet(
+        sheet === "isr" && ticketAssignee ? `ISR ticket submitted to ${ticketAssignee.name}.` : sheetDetails.toast,
+        sheet === "leave" ? created : undefined,
+      );
+    } catch {
+      setSubmitError("Connection error. Try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[rgba(20,16,12,.4)] p-4" onMouseDown={closeSheet}>
@@ -1624,23 +1629,27 @@ function ActionSheet({
         <div className="mt-4 space-y-3">
           {sheet === "leave" ? (
             <>
-              <Field label="Leave type">
-                <select className="field-input">
-                  {["Annual", "Sick", "Study", "Compassionate", "Unpaid", "Off-day", "Other"].map((type) => (
-                    <option key={type}>{type}</option>
-                  ))}
+              <Field label="Out of Office type">
+                <select value={leaveType} onChange={(event) => setLeaveType(event.target.value)} className="field-input">
+                  <option value="annual">Annual</option>
+                  <option value="sick">Sick</option>
+                  <option value="study">Study</option>
+                  <option value="compassionate">Compassionate</option>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="off_day">Off-day</option>
+                  <option value="other">Other</option>
                 </select>
               </Field>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Start date">
-                  <input type="date" className="field-input" />
+                  <input type="date" value={leaveStart} onChange={(event) => setLeaveStart(event.target.value)} className="field-input" />
                 </Field>
                 <Field label="End date">
-                  <input type="date" className="field-input" />
+                  <input type="date" value={leaveEnd} onChange={(event) => setLeaveEnd(event.target.value)} className="field-input" />
                 </Field>
               </div>
               <Field label="Who covers your outputs?">
-                <textarea rows={3} className="field-input" />
+                <textarea rows={3} value={coverNote} onChange={(event) => setCoverNote(event.target.value)} className="field-input" />
               </Field>
             </>
           ) : sheet === "isr" ? (
@@ -1656,7 +1665,7 @@ function ActionSheet({
               </Field>
                 <Field label="Specific lynchpin">
                   <select value={ticketAssigneeId} onChange={(event) => setTicketAssigneeId(event.target.value)} className="field-input">
-                    {consultants.map((consultant) => (
+                    {directory.map((consultant) => (
                       <option key={consultant.id} value={consultant.id}>
                         {consultant.name}
                       </option>
@@ -1667,28 +1676,30 @@ function ActionSheet({
                   <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-soft)]">Going to</p>
                   <div className="mt-2 flex items-center gap-3">
                     <span className="flex size-8 items-center justify-center rounded-full bg-dd-orange font-mono text-xs font-bold text-neutral-950">
-                      {ticketAssignee.initials}
+                      {ticketAssignee?.initials ?? "??"}
                     </span>
                     <div>
-                      <p className="text-sm font-semibold text-[var(--ink)]">{ticketAssignee.name}</p>
-                      <p className="text-xs text-[var(--ink-soft)]">{ticketCategory} - {ticketAssignee.role}</p>
+                      <p className="text-sm font-semibold text-[var(--ink)]">{ticketAssignee?.name ?? "Choose a lynchpin"}</p>
+                      <p className="text-xs text-[var(--ink-soft)]">{ticketCategory}{ticketAssignee ? ` - ${ticketAssignee.role}` : ""}</p>
                     </div>
                   </div>
                 </div>
               <Field label="Subject">
-                <input type="text" className="field-input" />
+                <input type="text" value={subject} onChange={(event) => setSubject(event.target.value)} className="field-input" />
               </Field>
               <Field label="Description">
-                <textarea rows={4} className="field-input" />
+                <textarea rows={4} value={description} onChange={(event) => setDescription(event.target.value)} className="field-input" />
               </Field>
             </>
           ) : null}
         </div>
 
+        {submitError ? <p role="alert" className="mt-3 text-sm text-dd-red">{submitError}</p> : null}
+
         <div className="mt-5 flex gap-2">
-          <button type="button" onClick={() => submitSheet(submitMessage)} className="inline-flex flex-1 items-center justify-center gap-2 rounded-[8px] bg-[var(--teal)] px-3 py-2 text-sm font-medium text-white transition hover:bg-dd-red">
+          <button type="button" disabled={submitting || (sheet === "isr" && !ticketAssignee)} onClick={() => void submitRequest()} className="inline-flex flex-1 items-center justify-center gap-2 rounded-[8px] bg-[var(--teal)] px-3 py-2 text-sm font-medium text-white transition hover:bg-dd-red disabled:cursor-not-allowed disabled:opacity-50">
             <Check className="size-4" aria-hidden="true" />
-            Submit
+            {submitting ? "Submitting…" : "Submit"}
           </button>
           <button type="button" onClick={closeSheet} className="inline-flex items-center justify-center gap-2 rounded-[8px] border border-[var(--rule)] px-3 py-2 text-sm font-medium transition hover:bg-[var(--panel-2)]">
             Cancel
@@ -1741,11 +1752,12 @@ function StatCard({ children }: { children: React.ReactNode }) {
 }
 
 function BalanceRow({ label, used, total }: { label: string; used: number; total: number }) {
+  const percent = total > 0 ? Math.min((used / total) * 100, 100) : 0;
   return (
     <div className="grid grid-cols-[80px_1fr_54px] items-center gap-3 text-sm">
       <span className="font-medium">{label}</span>
       <span className="h-2 rounded bg-[var(--panel-2)]">
-        <span className="block h-2 rounded bg-emerald-600" style={{ width: `${(used / total) * 100}%` }} />
+        <span className="block h-2 rounded bg-emerald-600" style={{ width: `${percent}%` }} />
       </span>
       <span className="text-right font-mono text-xs text-[var(--ink-soft)]">
         {used}/{total}
