@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, KeyboardEvent } from "react";
 import Link from "next/link";
+import { signOut } from "next-auth/react";
 import type { LucideIcon } from "lucide-react";
 import {
   BriefcaseBusiness,
@@ -12,6 +13,7 @@ import {
   Gauge,
   History,
   Laptop,
+  LogOut,
   Pencil,
   Plus,
   Save,
@@ -278,7 +280,7 @@ function outputFromApi(output: any): Output {
   };
 }
 
-export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?: WorkspaceView } = {}) {
+export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }: { initialView?: WorkspaceView; isAdmin?: boolean } = {}) {
   const [person, setPerson] = useState<Person>(seedPerson);
   const [view, setView] = useState<WorkspaceView>(initialView);
   const [editing, setEditing] = useState(false);
@@ -671,6 +673,7 @@ export function LynchpinWorkspace({ initialView = "dashboard" }: { initialView?:
           handleExpertiseKeyDown={handleExpertiseKeyDown}
           handlePhotoChange={handlePhotoChange}
           removePhoto={removePhoto}
+          isAdmin={isAdmin}
         />
       )}
 
@@ -1123,6 +1126,7 @@ function ProfileView({
   handleExpertiseKeyDown,
   handlePhotoChange,
   removePhoto,
+  isAdmin,
 }: {
   person: Person;
   outputs: Output[];
@@ -1149,8 +1153,22 @@ function ProfileView({
   handleExpertiseKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   handlePhotoChange: (event: ChangeEvent<HTMLInputElement>) => void;
   removePhoto: () => void;
+  isAdmin: boolean;
 }) {
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    setSignOutError("");
+    try {
+      await signOut({ redirectTo: "/login" });
+    } catch {
+      setSigningOut(false);
+      setSignOutError("Could not sign out. Please try again.");
+    }
+  }
 
   return (
     <div className="mx-auto max-w-[1180px] space-y-5 px-4 pb-20 pt-6 sm:px-6">
@@ -1213,13 +1231,17 @@ function ProfileView({
                 Cancel
               </button>
             </div>
-          ) : (
-            <button type="button" onClick={startEdit} className="inline-flex items-center gap-2 rounded-lg bg-dd-black px-3 py-2 text-sm font-medium text-white transition hover:bg-dd-red">
-              <Pencil className="size-4" aria-hidden="true" />
-              Edit profile
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {editing ? null : <button type="button" onClick={startEdit} className="inline-flex items-center gap-2 rounded-lg bg-dd-black px-3 py-2 text-sm font-medium text-white transition hover:bg-dd-red"><Pencil className="size-4" aria-hidden="true" />Edit profile</button>}
+            {isAdmin ? <Link href="/dashboard" className="inline-flex items-center rounded-lg border border-neutral-200 px-3 py-2 text-sm font-medium transition hover:bg-neutral-50">admin.dash</Link> : null}
+            <button type="button" onClick={() => void handleSignOut()} disabled={signingOut} className="inline-flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm font-medium transition hover:bg-neutral-50 disabled:cursor-wait disabled:opacity-60">
+              <LogOut className="size-4" aria-hidden="true" />
+              {signingOut ? "Signing out…" : "Log out"}
             </button>
-          )}
+          </div>
         </div>
+        {signOutError ? <p role="alert" className="mt-3 text-sm text-red-700">{signOutError}</p> : null}
       </section>
 
       <section className="grid gap-5 min-[860px]:grid-cols-[300px_1fr]">

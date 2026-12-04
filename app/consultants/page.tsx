@@ -12,6 +12,7 @@ export default async function PersonalConsultantWorkspacePage({ searchParams }: 
 
   const params = await searchParams;
   const initialView = params.view === "profile" ? "profile" : "dashboard";
+  const role = (session.user as { role?: string } | undefined)?.role;
 
-  return <LynchpinWorkspace initialView={initialView} />;
+  return <LynchpinWorkspace initialView={initialView} isAdmin={role === "admin"} />;
 }
