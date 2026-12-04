@@ -30,7 +30,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const identity = await getRequestIdentity();
   if (!identity) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!can(identity.role, "alignment:write")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (identity.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const parsed = createSchema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "Invalid alignment record", issues: parsed.error.flatten() }, { status: 400 });
 
@@ -44,7 +44,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(created, { status: 201 });
   }
   if (value.kind === "client") {
-    const [created] = await db.insert(clients).values({ name: value.name }).returning();
+    const created = await db.transaction(async (tx) => {
+      const [client] = await tx.insert(clients).values({ name: value.name }).returning();
+      await tx.insert(clientProjects).values({ clientId: client.id, name: "General" });
+      return client;
+    });
     return NextResponse.json(created, { status: 201 });
   }
   if (value.kind === "client_project") {

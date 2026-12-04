@@ -11,6 +11,7 @@ export async function GET() {
     id: consultants.id,
     name: users.name,
     email: users.email,
+    image: users.image,
     jobTitle: consultants.jobTitle,
   }).from(consultants).innerJoin(users, eq(consultants.userId, users.id));
   return NextResponse.json(rows.map((row) => ({
@@ -18,5 +19,6 @@ export async function GET() {
     name: row.name?.trim() || row.email.split("@")[0],
     initials: row.name?.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || row.email[0].toUpperCase(),
     role: row.jobTitle,
+    image: row.image,
   })));
 }

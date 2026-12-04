@@ -1,4 +1,4 @@
-import { pgTable, text, uuid, integer, timestamp, pgEnum, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, text, uuid, integer, timestamp, pgEnum, primaryKey, uniqueIndex } from "drizzle-orm/pg-core";
 import { consultants } from "./consultants";
 import { portfolios, clientProjects, internalFunctions } from "./alignment";
 
@@ -12,6 +12,13 @@ export const outputStatusEnum = pgEnum("output_status", [
 ]);
 export const complexityEnum = pgEnum("complexity", ["low", "medium", "high"]);
 export const recurrenceEnum = pgEnum("recurrence", ["one_off", "monthly", "quarterly", "ad_hoc"]);
+
+export const workItemOptions = pgTable("work_item_options", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  category: text("category").notNull(),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({ categoryNameUnique: uniqueIndex("work_item_options_category_name_unique").on(table.category, table.name) }));
 
 // A single "output" is the unit of work tracked everywhere in DISAS — it belongs to
 // exactly one of the three alignment domains (enforced in the API layer, not the DB,

@@ -127,6 +127,10 @@
   .field-input {
     @apply w-full rounded-[10px] border border-[var(--rule-strong)] bg-[var(--panel-2)] px-3 py-2 text-sm text-[var(--ink)] outline-none transition focus:border-dd-red focus:bg-[var(--panel)] focus:ring-2 focus:ring-red-100 dark:focus:ring-[#3A1A20];
   }
+
+  .profile-detail-input {
+    @apply block h-10 w-full min-w-0 rounded-lg border border-neutral-200 bg-white px-3 text-left text-sm font-normal text-neutral-900 outline-none transition focus:border-dd-red focus:ring-2 focus:ring-red-100;
+  }
 }
 
 @layer base {

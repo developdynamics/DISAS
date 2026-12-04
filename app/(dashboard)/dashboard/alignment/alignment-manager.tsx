@@ -6,6 +6,7 @@ type NamedRow = { id: string; name: string };
 type Pillar = NamedRow & { leadConsultantId: string | null };
 type Portfolio = NamedRow & { pillarId: string };
 type ClientProject = NamedRow & { clientId: string; leadConsultantId: string | null };
+type WorkItemOption = NamedRow & { category: string };
 type AlignmentData = {
   pillars: Pillar[];
   portfolios: Portfolio[];
@@ -16,8 +17,9 @@ type AlignmentData = {
 
 const emptyData: AlignmentData = { pillars: [], portfolios: [], clients: [], clientProjects: [], internalFunctions: [] };
 
-export default function AlignmentManager() {
+export default function AlignmentManager({ isAdmin }: { isAdmin: boolean }) {
   const [data, setData] = useState<AlignmentData>(emptyData);
+  const [workItems, setWorkItems] = useState<WorkItemOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -29,14 +31,21 @@ export default function AlignmentManager() {
   const [projectName, setProjectName] = useState("");
   const [projectClientId, setProjectClientId] = useState("");
   const [functionName, setFunctionName] = useState("");
+  const [workItemName, setWorkItemName] = useState("");
+  const [workItemCategory, setWorkItemCategory] = useState("General / Project-Specific");
 
   const load = useCallback(async () => {
     setError("");
     try {
-      const response = await fetch("/api/alignment", { cache: "no-store" });
-      const result = await response.json();
+      const [response, workItemResponse] = await Promise.all([
+        fetch("/api/alignment", { cache: "no-store" }),
+        fetch("/api/work-item-options", { cache: "no-store" }),
+      ]);
+      const [result, workItemResult] = await Promise.all([response.json(), workItemResponse.json()]);
       if (!response.ok) throw new Error(result.error ?? "Could not load alignment records.");
+      if (!workItemResponse.ok) throw new Error(workItemResult.error ?? "Could not load work item choices.");
       setData(result);
+      setWorkItems(workItemResult);
       setPortfolioPillarId((current) => current || result.pillars[0]?.id || "");
       setProjectClientId((current) => current || result.clients[0]?.id || "");
     } catch (loadError) {
@@ -71,6 +80,44 @@ export default function AlignmentManager() {
     }
   }
 
+  async function deleteRecord(path: string, confirmation: string) {
+    if (!window.confirm(confirmation)) return;
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(path, { method: "DELETE" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not delete this record.");
+      setMessage("Record deleted.");
+      await load();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Could not delete this record.");
+    }
+  }
+
+  async function createWorkItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/work-item-options", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category: workItemCategory, name: workItemName }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not add this work item.");
+      setWorkItemName("");
+      setMessage("Work item added.");
+      await load();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Could not add this work item.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (loading) return <main className="px-4 py-6 text-sm text-neutral-500 lg:px-8">Loading alignment setup…</main>;
 
   return (
@@ -87,32 +134,46 @@ export default function AlignmentManager() {
       <div className="grid gap-4 xl:grid-cols-2">
         <Section title="Strategic homes">
           <p className="mb-4 text-sm text-neutral-600">Create the pillar, then create one or more strategic homes under it.</p>
-          <CreateForm label="Add pillar" value={pillarName} setValue={setPillarName} saving={saving} onSubmit={(event) => void create(event, { kind: "pillar", name: pillarName }, () => setPillarName(""))} />
-          <div className="my-4 border-t border-neutral-200" />
-          <form onSubmit={(event) => void create(event, { kind: "portfolio", name: portfolioName, pillarId: portfolioPillarId }, () => setPortfolioName(""))} className="space-y-3">
-            <label className="block text-sm font-medium">Pillar<select required value={portfolioPillarId} onChange={(event) => setPortfolioPillarId(event.target.value)} disabled={!data.pillars.length} className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2"><option value="">{data.pillars.length ? "Choose a pillar" : "Create a pillar first"}</option>{data.pillars.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-            <CreateFields label="Strategic home name" value={portfolioName} setValue={setPortfolioName} />
-            <SubmitButton disabled={saving || !data.pillars.length}>{saving ? "Saving…" : "Add strategic home"}</SubmitButton>
-          </form>
-          <RecordList rows={data.pillars.map((pillar) => ({ ...pillar, children: data.portfolios.filter((portfolio) => portfolio.pillarId === pillar.id) }))} empty="No pillars yet." />
+          {isAdmin ? <>
+            <CreateForm label="Add pillar" value={pillarName} setValue={setPillarName} saving={saving} onSubmit={(event) => void create(event, { kind: "pillar", name: pillarName }, () => setPillarName(""))} />
+            <div className="my-4 border-t border-neutral-200" />
+            <form onSubmit={(event) => void create(event, { kind: "portfolio", name: portfolioName, pillarId: portfolioPillarId }, () => setPortfolioName(""))} className="space-y-3">
+              <label className="block text-sm font-medium">Pillar<select required value={portfolioPillarId} onChange={(event) => setPortfolioPillarId(event.target.value)} disabled={!data.pillars.length} className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2"><option value="">{data.pillars.length ? "Choose a pillar" : "Create a pillar first"}</option>{data.pillars.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+              <CreateFields label="Strategic home name" value={portfolioName} setValue={setPortfolioName} />
+              <SubmitButton disabled={saving || !data.pillars.length}>{saving ? "Saving…" : "Add strategic home"}</SubmitButton>
+            </form>
+          </> : <p className="mb-4 rounded-md bg-neutral-50 p-3 text-sm text-neutral-600">Only admins can add or remove alignment choices.</p>}
+          <RecordList rows={data.pillars.map((pillar) => ({ ...pillar, children: data.portfolios.filter((portfolio) => portfolio.pillarId === pillar.id) }))} empty="No pillars yet." isAdmin={isAdmin} parentKind="pillar" childKind="portfolio" onDelete={deleteRecord} />
         </Section>
 
         <Section title="Partner / client projects">
           <p className="mb-4 text-sm text-neutral-600">Create a client first, then attach projects to it.</p>
-          <CreateForm label="Add client" value={clientName} setValue={setClientName} saving={saving} onSubmit={(event) => void create(event, { kind: "client", name: clientName }, () => setClientName(""))} />
-          <div className="my-4 border-t border-neutral-200" />
-          <form onSubmit={(event) => void create(event, { kind: "client_project", name: projectName, clientId: projectClientId }, () => setProjectName(""))} className="space-y-3">
-            <label className="block text-sm font-medium">Client<select required value={projectClientId} onChange={(event) => setProjectClientId(event.target.value)} disabled={!data.clients.length} className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2"><option value="">{data.clients.length ? "Choose a client" : "Create a client first"}</option>{data.clients.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-            <CreateFields label="Project name" value={projectName} setValue={setProjectName} />
-            <SubmitButton disabled={saving || !data.clients.length}>{saving ? "Saving…" : "Add client project"}</SubmitButton>
-          </form>
-          <RecordList rows={data.clients.map((client) => ({ ...client, children: data.clientProjects.filter((project) => project.clientId === client.id) }))} empty="No clients yet." />
+          {isAdmin ? <>
+            <CreateForm label="Add client" value={clientName} setValue={setClientName} saving={saving} onSubmit={(event) => void create(event, { kind: "client", name: clientName }, () => setClientName(""))} />
+            <div className="my-4 border-t border-neutral-200" />
+            <form onSubmit={(event) => void create(event, { kind: "client_project", name: projectName, clientId: projectClientId }, () => setProjectName(""))} className="space-y-3">
+              <label className="block text-sm font-medium">Client<select required value={projectClientId} onChange={(event) => setProjectClientId(event.target.value)} disabled={!data.clients.length} className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2"><option value="">{data.clients.length ? "Choose a client" : "Create a client first"}</option>{data.clients.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+              <CreateFields label="Project name" value={projectName} setValue={setProjectName} />
+              <SubmitButton disabled={saving || !data.clients.length}>{saving ? "Saving…" : "Add client project"}</SubmitButton>
+            </form>
+          </> : <p className="mb-4 rounded-md bg-neutral-50 p-3 text-sm text-neutral-600">Only admins can add or remove alignment choices.</p>}
+          <RecordList rows={data.clients.map((client) => ({ ...client, children: data.clientProjects.filter((project) => project.clientId === client.id && project.name !== "General") }))} empty="No clients yet." isAdmin={isAdmin} parentKind="client" childKind="client_project" onDelete={deleteRecord} />
         </Section>
 
         <Section title="Internal functions">
           <p className="mb-4 text-sm text-neutral-600">These are internal work areas, such as Finance, Communications, or Operations.</p>
-          <CreateForm label="Function name" value={functionName} setValue={setFunctionName} saving={saving} buttonLabel="Add internal function" onSubmit={(event) => void create(event, { kind: "internal_function", name: functionName }, () => setFunctionName(""))} />
-          <RecordList rows={data.internalFunctions.map((row) => ({ ...row, children: [] }))} empty="No internal functions yet." />
+          {isAdmin ? <CreateForm label="Function name" value={functionName} setValue={setFunctionName} saving={saving} buttonLabel="Add internal function" onSubmit={(event) => void create(event, { kind: "internal_function", name: functionName }, () => setFunctionName(""))} /> : <p className="mb-4 rounded-md bg-neutral-50 p-3 text-sm text-neutral-600">Only admins can add or remove alignment choices.</p>}
+          <RecordList rows={data.internalFunctions.map((row) => ({ ...row, children: [] }))} empty="No internal functions yet." isAdmin={isAdmin} parentKind="internal_function" childKind="internal_function" onDelete={deleteRecord} />
+        </Section>
+
+        <Section title="Workstream / work item choices">
+          <p className="mb-4 text-sm text-neutral-600">These choices appear in the output form on consultant profiles. Removing a choice does not change outputs already saved.</p>
+          {isAdmin ? <form onSubmit={(event) => void createWorkItem(event)} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] md:items-end">
+            <label className="block text-sm font-medium">Category<input required minLength={2} maxLength={100} value={workItemCategory} onChange={(event) => setWorkItemCategory(event.target.value)} list="work-item-categories" className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" /><datalist id="work-item-categories">{Array.from(new Set(workItems.map((item) => item.category))).map((category) => <option key={category} value={category} />)}</datalist></label>
+            <label className="block text-sm font-medium">Work item<input required minLength={2} maxLength={300} value={workItemName} onChange={(event) => setWorkItemName(event.target.value)} className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" /></label>
+            <button type="submit" disabled={saving} className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-dd-red disabled:opacity-50">{saving ? "Saving…" : "Add choice"}</button>
+          </form> : <p className="rounded-md bg-neutral-50 p-3 text-sm text-neutral-600">Only admins can add or remove these choices.</p>}
+          <WorkItemList rows={workItems} isAdmin={isAdmin} onDelete={deleteRecord} />
         </Section>
       </div>
     </main>
@@ -135,6 +196,11 @@ function SubmitButton({ children, disabled }: { children: ReactNode; disabled: b
   return <button type="submit" disabled={disabled} className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-dd-red disabled:cursor-not-allowed disabled:opacity-50">{children}</button>;
 }
 
-function RecordList({ rows, empty }: { rows: Array<NamedRow & { children: NamedRow[] }>; empty: string }) {
-  return <div className="mt-5 border-t border-neutral-200 pt-4">{rows.length ? <ul className="space-y-3">{rows.map((row) => <li key={row.id} className="rounded-lg bg-neutral-50 p-3"><p className="text-sm font-semibold">{row.name}</p>{row.children.length ? <ul className="mt-2 space-y-1 border-l-2 border-neutral-200 pl-3">{row.children.map((child) => <li key={child.id} className="text-sm text-neutral-600">{child.name}</li>)}</ul> : null}</li>)}</ul> : <p className="text-sm text-neutral-500">{empty}</p>}</div>;
+function RecordList({ rows, empty, isAdmin, parentKind, childKind, onDelete }: { rows: Array<NamedRow & { children: NamedRow[] }>; empty: string; isAdmin: boolean; parentKind: string; childKind: string; onDelete: (path: string, confirmation: string) => Promise<void> }) {
+  return <div className="mt-5 border-t border-neutral-200 pt-4">{rows.length ? <ul className="space-y-3">{rows.map((row) => <li key={row.id} className="rounded-lg bg-neutral-50 p-3"><div className="flex items-center justify-between gap-3"><p className="text-sm font-semibold">{row.name}</p>{isAdmin ? <button type="button" onClick={() => void onDelete(`/api/alignment/${parentKind}/${row.id}`, `Delete “${row.name}”?`)} className="text-xs font-medium text-red-700 hover:underline">Delete</button> : null}</div>{row.children.length ? <ul className="mt-2 space-y-1 border-l-2 border-neutral-200 pl-3">{row.children.map((child) => <li key={child.id} className="flex items-center justify-between gap-3 text-sm text-neutral-600"><span>{child.name}</span>{isAdmin ? <button type="button" onClick={() => void onDelete(`/api/alignment/${childKind}/${child.id}`, `Delete “${child.name}”?`)} className="text-xs font-medium text-red-700 hover:underline">Delete</button> : null}</li>)}</ul> : null}</li>)}</ul> : <p className="text-sm text-neutral-500">{empty}</p>}</div>;
+}
+
+function WorkItemList({ rows, isAdmin, onDelete }: { rows: WorkItemOption[]; isAdmin: boolean; onDelete: (path: string, confirmation: string) => Promise<void> }) {
+  const categories = Array.from(new Set(rows.map((item) => item.category)));
+  return <div className="mt-5 grid gap-4 border-t border-neutral-200 pt-4 xl:grid-cols-2">{categories.map((category) => <section key={category} className="rounded-lg border border-neutral-200 bg-neutral-50 p-3"><h4 className="text-sm font-semibold">{category}</h4><ul className="mt-2 divide-y divide-neutral-200">{rows.filter((item) => item.category === category).map((item) => <li key={item.id} className="flex items-start justify-between gap-3 py-2 text-sm"><span>{item.name}</span>{isAdmin ? <button type="button" onClick={() => void onDelete(`/api/work-item-options/${item.id}`, `Remove “${item.name}” from the consultant choices? Existing outputs will keep their saved name.`)} className="shrink-0 text-xs font-medium text-red-700 hover:underline">Delete</button> : null}</li>)}</ul></section>)}</div>;
 }

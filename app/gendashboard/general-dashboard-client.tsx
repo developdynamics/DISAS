@@ -147,7 +147,7 @@ export default function GeneralDashboardClient() {
         name: person.name,
         initials: person.initials,
         role: person.role,
-        image: person.id === self.id ? profile.user?.image ?? null : null,
+        image: person.image ?? (person.id === self.id ? profile.user?.image ?? null : null),
       }));
       setData({ profile: self, people, outputs, dependencies, leave, allocations, tickets });
       setTicketForm((current) => ({ ...current, assigneeId: current.assigneeId || people[0]?.id || "" }));

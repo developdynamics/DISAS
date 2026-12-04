@@ -1,4 +1,5 @@
 import { getDashboardData } from "@/lib/dashboard-data";
+import Image from "next/image";
 
 const statusStyles = {
   low_load: "bg-sky-100 text-sky-800",
@@ -22,8 +23,8 @@ export default async function ConsultantsPage() {
           <article key={consultant.id} className="rounded-xl border border-neutral-200 bg-white p-5 transition hover:border-neutral-300 hover:shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-200 pb-4">
               <div className="flex min-w-0 items-start gap-3">
-                <span className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-neutral-900 text-sm font-bold text-white">
-                  {consultant.initials}
+                <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-neutral-900 text-sm font-bold text-white">
+                  {consultant.image ? <Image src={consultant.image} alt="" width={56} height={56} unoptimized className="size-full object-cover" /> : consultant.initials}
                 </span>
                 <div className="min-w-0">
                   <h3 className="truncate text-lg font-semibold tracking-tight">{consultant.name}</h3>

@@ -3,6 +3,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { ChevronRight, RotateCcw, Users } from "lucide-react";
+import Image from "next/image";
 import type { getDashboardData } from "@/lib/dashboard-data";
 
 const FROM_IS_PROVIDER = true;
@@ -424,11 +425,11 @@ function DependencyColumn({
                 >
                   <span className="relative shrink-0">
                     <span
-                      className={`flex size-10 items-center justify-center rounded-lg text-sm font-bold ${
+                      className={`flex size-10 items-center justify-center overflow-hidden rounded-full text-sm font-bold ${
                         selected ? "bg-dd-red text-white" : "bg-neutral-100 text-neutral-800"
                       }`}
                     >
-                      {item.person.initials}
+                      {item.person.image ? <Image src={item.person.image} alt="" width={40} height={40} unoptimized className="size-full object-cover" /> : item.person.initials}
                     </span>
                     {item.risk ? (
                       <span
@@ -550,8 +551,8 @@ function DependencySidePanel({
                 onClick={() => selectRoot(link.person.id)}
                 className="inline-flex items-center gap-2 rounded-full border border-neutral-200 py-1 pl-1 pr-3 text-xs font-medium transition hover:border-neutral-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dd-red"
               >
-                <span className="flex size-6 items-center justify-center rounded-full bg-neutral-900 text-[10px] font-bold text-white">
-                  {link.person.initials}
+                <span className="flex size-6 items-center justify-center overflow-hidden rounded-full bg-neutral-900 text-[10px] font-bold text-white">
+                  {link.person.image ? <Image src={link.person.image} alt="" width={24} height={24} unoptimized className="size-full object-cover" /> : link.person.initials}
                 </span>
                 {link.person.name}
                 <span className={`size-2 rounded-full ${riskDotClass[link.risk]}`} title={`${link.risk} risk`} />

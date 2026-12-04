@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { AlertTriangle, ArrowRight, CheckCircle2, GitBranch, Gauge, UsersRound } from "lucide-react";
 import { getCapacityFlags } from "@/lib/capacity-planning";
 import { getDashboardData } from "@/lib/dashboard-data";
@@ -77,8 +78,8 @@ export default async function DashboardPage() {
               <div key={consultant.id} className="rounded-lg border border-neutral-200 bg-white p-3 transition hover:border-neutral-300 hover:shadow-sm">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-xs font-bold text-neutral-800">
-                      {consultant.initials}
+                    <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-neutral-100 text-xs font-bold text-neutral-800">
+                      {consultant.image ? <Image src={consultant.image} alt="" width={40} height={40} unoptimized className="size-full object-cover" /> : consultant.initials}
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold">{consultant.name}</p>
