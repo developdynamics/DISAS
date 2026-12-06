@@ -36,6 +36,41 @@
       "when": 1796369678590,
       "tag": "0004_add_work_item_options",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796558619026,
+      "tag": "0005_monthly_outputs_private_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796559500083,
+      "tag": "0006_operational_request_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796559560242,
+      "tag": "0007_client_project_strategic_home",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796563351140,
+      "tag": "0008_wonderful_excalibur",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796566211732,
+      "tag": "0009_strong_thunderbolts",
+      "breakpoints": true
     }
   ]
 }

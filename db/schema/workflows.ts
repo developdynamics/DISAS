@@ -22,6 +22,8 @@ export const leaveRequests = pgTable("leave_requests", {
   workloadSupportNote: text("workload_support_note"), // who covers the requestor's outputs
   status: leaveRequestStatusEnum("status").notNull().default("pending_manager"),
 
+  managerRecipientId: uuid("manager_recipient_id").references(() => consultants.id),
+  hrRecipientId: uuid("hr_recipient_id").references(() => consultants.id),
   managerApproverId: uuid("manager_approver_id").references(() => consultants.id),
   managerDecisionAt: timestamp("manager_decision_at"),
   managerNote: text("manager_note"),
@@ -54,6 +56,11 @@ export const operationalRequests = pgTable("operational_requests", {
   type: operationalRequestTypeEnum("type").notNull(),
   purpose: text("purpose").notNull(),
   budgetEstimate: real("budget_estimate").notNull(),
+  budgetCurrency: text("budget_currency").notNull().default("KES"),
+  timeFrameStart: timestamp("time_frame_start", { mode: "date" }),
+  timeFrameEnd: timestamp("time_frame_end", { mode: "date" }),
+  location: text("location"),
+  budgetNotes: text("budget_notes"),
   costActual: real("cost_actual"),
   outputId: uuid("output_id").references(() => outputs.id), // which output/portfolio this supports
   status: operationalRequestStatusEnum("status").notNull().default("pending_lead"),
@@ -82,4 +89,12 @@ export const isrTickets = pgTable("isr_tickets", {
   assignedToId: uuid("assigned_to_id").references(() => consultants.id),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   resolvedAt: timestamp("resolved_at"),
+});
+
+export const isrMessages = pgTable("isr_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ticketId: uuid("ticket_id").notNull().references(() => isrTickets.id, { onDelete: "cascade" }),
+  authorConsultantId: uuid("author_consultant_id").notNull().references(() => consultants.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
 });

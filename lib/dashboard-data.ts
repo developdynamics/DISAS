@@ -6,11 +6,15 @@ import {
   clients,
   consultantDependencies,
   consultantExpertise,
+  consultantKeyPortfolios,
   consultantSkills,
+  consultantStrongSeconds,
   consultants,
   expertiseAreas,
   internalFunctions,
   loeAllocations,
+  monthlyOutputActivities,
+  monthlyOutputs,
   outputSupportingStaff,
   outputs,
   portfolios,
@@ -29,7 +33,7 @@ function initials(name: string) {
 }
 
 export async function getDashboardData() {
-  const [consultantRows, userRows, outputRows, activityRows, supportingRows, allocationRows, dependencyRows, skillRows, expertiseRows,
+  const [consultantRows, userRows, outputRows, activityRows, supportingRows, allocationRows, dependencyRows, monthlyRows, monthlyActivityRows, skillRows, expertiseRows, keyPortfolioRows, strongSecondRows,
     portfolioRows, pillarRows, projectRows, clientRows, functionRows] = await Promise.all([
     db.select().from(consultants),
     db.select({ id: users.id, name: users.name, email: users.email, image: users.image }).from(users),
@@ -38,10 +42,14 @@ export async function getDashboardData() {
     db.select().from(outputSupportingStaff),
     db.select().from(loeAllocations).where(and(lte(loeAllocations.startDate, new Date()), or(isNull(loeAllocations.endDate), gte(loeAllocations.endDate, new Date())))),
     db.select().from(consultantDependencies).orderBy(desc(consultantDependencies.createdAt)),
+    db.select().from(monthlyOutputs),
+    db.select().from(monthlyOutputActivities),
     db.select({ consultantId: consultantSkills.consultantId, name: skills.name, proficiency: consultantSkills.proficiency })
       .from(consultantSkills).innerJoin(skills, eq(consultantSkills.skillId, skills.id)),
     db.select({ consultantId: consultantExpertise.consultantId, name: expertiseAreas.name })
       .from(consultantExpertise).innerJoin(expertiseAreas, eq(consultantExpertise.expertiseAreaId, expertiseAreas.id)),
+    db.select().from(consultantKeyPortfolios).orderBy(consultantKeyPortfolios.sortOrder),
+    db.select().from(consultantStrongSeconds).orderBy(consultantStrongSeconds.sortOrder),
     db.select().from(portfolios),
     db.select().from(pillars),
     db.select().from(clientProjects),
@@ -64,11 +72,17 @@ export async function getDashboardData() {
   skillRows.forEach((skill) => skillsByConsultant.set(skill.consultantId, [...(skillsByConsultant.get(skill.consultantId) ?? []), skill.name]));
   const expertiseByConsultant = new Map<string, string[]>();
   expertiseRows.forEach((area) => expertiseByConsultant.set(area.consultantId, [...(expertiseByConsultant.get(area.consultantId) ?? []), area.name]));
+  const keyPortfoliosByConsultant = new Map<string, string[]>();
+  keyPortfolioRows.forEach((item) => keyPortfoliosByConsultant.set(item.consultantId, [...(keyPortfoliosByConsultant.get(item.consultantId) ?? []), item.name]));
+  const strongSecondsByConsultant = new Map<string, string[]>();
+  strongSecondRows.forEach((item) => strongSecondsByConsultant.set(item.consultantId, [...(strongSecondsByConsultant.get(item.consultantId) ?? []), item.name]));
   const portfolioById = new Map(portfolioRows.map((row) => [row.id, row]));
   const pillarById = new Map(pillarRows.map((row) => [row.id, row]));
   const projectById = new Map(projectRows.map((row) => [row.id, row]));
   const clientById = new Map(clientRows.map((row) => [row.id, row]));
   const functionById = new Map(functionRows.map((row) => [row.id, row]));
+  const monthlyById = new Map(monthlyRows.map((row) => [row.id, row]));
+  const monthlyActivityById = new Map(monthlyActivityRows.map((row) => [row.id, row]));
 
   const resolvedWorkstreams = outputRows.map((output) => {
     const owner = consultantById.get(output.ownerConsultantId);
@@ -137,10 +151,10 @@ export async function getDashboardData() {
       allocatedHours,
       roleClarity: "",
       corePurpose: consultant.bio ?? "",
-      keyPortfolios: [] as string[],
+      keyPortfolios: keyPortfoliosByConsultant.get(consultant.id) ?? [],
       decisionRights: { decide: "", accountable: "" },
-      strongSeconds: [] as string[],
-      commercialAmbitionUsd: 0,
+      strongSeconds: strongSecondsByConsultant.get(consultant.id) ?? [],
+      commercialAmbitionUsd: consultant.commercialAmbitionUsd,
       expertise: expertiseByConsultant.get(consultant.id) ?? [],
       skills: skillsByConsultant.get(consultant.id) ?? [],
       leaveImpact: "none" as const,
@@ -160,12 +174,20 @@ export async function getDashboardData() {
     id: dependency.id,
     fromId: dependency.providerConsultantId,
     toId: dependency.dependentConsultantId,
-    workstreamId: dependency.outputId ?? "",
+    workstreamId: dependency.outputId ?? dependency.monthlyOutputId ?? "",
     dependency: dependency.detail,
     risk: dependency.risk,
     from: consultantDataById.get(dependency.providerConsultantId),
     to: consultantDataById.get(dependency.dependentConsultantId),
-    workstream: resolvedWorkstreams.find((workstream) => workstream.id === dependency.outputId),
+    workstream: dependency.outputId
+      ? resolvedWorkstreams.find((workstream) => workstream.id === dependency.outputId)
+      : dependency.monthlyOutputId
+        ? (() => {
+            const monthly = monthlyById.get(dependency.monthlyOutputId!);
+            const activity = dependency.monthlyOutputActivityId ? monthlyActivityById.get(dependency.monthlyOutputActivityId) : null;
+            return monthly ? { id: monthly.id, name: activity ? `${monthly.name} · ${activity.name}` : monthly.name } : undefined;
+          })()
+        : undefined,
   }));
 
   const totalActivities = activityRows.length;

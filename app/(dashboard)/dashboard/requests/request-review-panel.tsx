@@ -5,17 +5,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 type LeaveRequest = {
   id: string; consultantId: string; leaveType: string; startDate: string; endDate: string;
   status: string; workloadSupportNote: string | null; managerNote: string | null; hrNote: string | null;
+  managerRecipientId: string | null; hrRecipientId: string | null; reviewStage: "manager" | "hr" | null;
 };
 type OperationalRequest = {
   id: string; consultantId: string; type: string; purpose: string; budgetEstimate: number;
+  budgetCurrency: string; timeFrameStart: string | null; timeFrameEnd: string | null; location: string | null; budgetNotes: string | null;
   status: string; leadNote: string | null; financeNote: string | null;
 };
-type IsrTicket = {
-  id: string; requesterId: string; subject: string; description: string; category: string | null;
-  status: "open" | "in_progress" | "resolved" | "closed"; assignedToId: string | null;
-};
 type Consultant = { id: string; name: string; initials: string; role: string };
-type ReviewTab = "leave" | "operational" | "isr";
+type ReviewTab = "leave" | "operational";
 
 function dateLabel(value: string) {
   return new Date(value).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
@@ -28,7 +26,6 @@ export function RequestReviewPanel({ isAdmin }: { isAdmin: boolean }) {
   const [tab, setTab] = useState<ReviewTab>("leave");
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [operationalRequests, setOperationalRequests] = useState<OperationalRequest[]>([]);
-  const [tickets, setTickets] = useState<IsrTicket[]>([]);
   const [consultants, setConsultants] = useState<Consultant[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -42,15 +39,13 @@ export function RequestReviewPanel({ isAdmin }: { isAdmin: boolean }) {
       const responses = await Promise.all([
         fetch("/api/leave", { cache: "no-store" }),
         fetch("/api/operational-requests", { cache: "no-store" }),
-        fetch("/api/isr", { cache: "no-store" }),
         fetch("/api/consultants/directory", { cache: "no-store" }),
       ]);
       const failed = responses.find((response) => !response.ok);
       if (failed) throw new Error(failed.status === 401 ? "Your session has expired. Sign in again." : "Could not load review queues.");
-      const [leave, operational, isr, directory] = await Promise.all(responses.map((response) => response.json()));
+      const [leave, operational, directory] = await Promise.all(responses.map((response) => response.json()));
       setLeaveRequests(leave);
       setOperationalRequests(operational);
-      setTickets(isr);
       setConsultants(directory);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load review queues.");
@@ -83,9 +78,8 @@ export function RequestReviewPanel({ isAdmin }: { isAdmin: boolean }) {
   }
 
   const tabs: Array<{ id: ReviewTab; label: string; count: number }> = [
-    { id: "leave", label: "Out of Office", count: leaveRequests.filter((item) => item.status === "pending_manager" || (isAdmin && item.status === "pending_hr")).length },
+    { id: "leave", label: "Out of Office", count: leaveRequests.filter((item) => item.reviewStage !== null).length },
     { id: "operational", label: "Operational", count: operationalRequests.filter((item) => item.status === "pending_lead" || (isAdmin && item.status === "pending_finance")).length },
-    { id: "isr", label: "ISR tickets", count: tickets.filter((item) => item.status === "open" || item.status === "in_progress").length },
   ];
 
   return (
@@ -112,7 +106,7 @@ export function RequestReviewPanel({ isAdmin }: { isAdmin: boolean }) {
       {!loading && tab === "leave" ? (
         <section className="grid gap-3">
           {leaveRequests.map((request) => {
-            const stage = request.status === "pending_manager" ? "manager" : request.status === "pending_hr" && isAdmin ? "hr" : null;
+            const stage = request.reviewStage;
             const requester = consultantById.get(request.consultantId)?.name ?? "Consultant";
             const path = "/api/leave/" + request.id;
             return (
@@ -151,7 +145,9 @@ export function RequestReviewPanel({ isAdmin }: { isAdmin: boolean }) {
                   <div>
                     <h3 className="font-semibold">{requester} · {request.type.replaceAll("_", " ")}</h3>
                     <p className="mt-1 text-sm text-neutral-700">{request.purpose}</p>
-                    <p className="mt-2 text-sm text-neutral-600">Estimated budget: {new Intl.NumberFormat("en", { style: "currency", currency: "KES" }).format(request.budgetEstimate)}</p>
+                    <p className="mt-2 text-sm text-neutral-600">Estimated budget: {new Intl.NumberFormat("en", { style: "currency", currency: request.budgetCurrency || "KES" }).format(request.budgetEstimate)}</p>
+                    {request.timeFrameStart && request.timeFrameEnd ? <p className="mt-1 text-sm text-neutral-600">Dates: {dateLabel(request.timeFrameStart)} – {dateLabel(request.timeFrameEnd)}{request.location ? ` · ${request.location}` : ""}</p> : null}
+                    {request.budgetNotes ? <p className="mt-1 text-sm text-neutral-600">Budget notes: {request.budgetNotes}</p> : null}
                     {request.leadNote ? <p className="mt-2 text-sm text-neutral-600">Lead note: {request.leadNote}</p> : null}
                     {request.financeNote ? <p className="mt-1 text-sm text-neutral-600">Finance note: {request.financeNote}</p> : null}
                   </div>
@@ -168,35 +164,6 @@ export function RequestReviewPanel({ isAdmin }: { isAdmin: boolean }) {
         </section>
       ) : null}
 
-      {!loading && tab === "isr" ? (
-        <section className="grid gap-3">
-          {tickets.map((ticket) => {
-            const requester = consultantById.get(ticket.requesterId)?.name ?? "Consultant";
-            return (
-              <article key={ticket.id} className="rounded-xl border border-neutral-200 bg-white p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="font-semibold">{ticket.subject}</h3>
-                    <p className="mt-1 text-sm text-neutral-500">{requester} · {ticket.category ?? "Uncategorised"}</p>
-                    <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-700">{ticket.description}</p>
-                  </div>
-                  <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-semibold capitalize">{statusLabel(ticket.status)}</span>
-                </div>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <select aria-label={"Assignee for " + ticket.subject} value={ticket.assignedToId ?? ""} onChange={(event) => void patch("/api/isr/" + ticket.id, { assignedToId: event.target.value || null })} className="rounded-md border border-neutral-200 bg-white px-3 py-2 text-sm">
-                    <option value="">Unassigned</option>
-                    {consultants.map((consultant) => <option key={consultant.id} value={consultant.id}>{consultant.name}</option>)}
-                  </select>
-                  <select aria-label={"Status for " + ticket.subject} value={ticket.status} onChange={(event) => void patch("/api/isr/" + ticket.id, { status: event.target.value })} className="rounded-md border border-neutral-200 bg-white px-3 py-2 text-sm">
-                    <option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option><option value="closed">Closed</option>
-                  </select>
-                </div>
-              </article>
-            );
-          })}
-          {!tickets.length ? <EmptyState>There are no ISR tickets.</EmptyState> : null}
-        </section>
-      ) : null}
     </main>
   );
 }

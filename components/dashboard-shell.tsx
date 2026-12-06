@@ -16,6 +16,7 @@ const navItems = [
   { href: "/dashboard/alignment", label: "Alignment setup", icon: Layers3 },
   { href: "/dashboard/dependencies", label: "Dependencies", icon: GitBranch },
   { href: "/dashboard/requests", label: "Requests", icon: ClipboardCheck },
+  { href: "/dashboard/viz", label: "Viz", icon: BarChart3 },
 ];
 
 type DashboardShellProps = {

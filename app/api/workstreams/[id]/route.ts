@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
-import { activities, outputSupportingStaff, outputs } from "@/db/schema";
+import { activities, consultants, outputSupportingStaff, outputs } from "@/db/schema";
 import { can } from "@/lib/permissions";
 import { canReadOutput } from "@/lib/output-access";
 import { getConsultantIdForUser, getRequestIdentity } from "@/lib/request-auth";
@@ -59,6 +59,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!canManageAny && current.ownerConsultantId !== ownConsultantId) {
     return NextResponse.json({ error: "You can only edit outputs you own" }, { status: 403 });
   }
+  if (parsed.data.ownerConsultantId && parsed.data.ownerConsultantId !== current.ownerConsultantId) {
+    if (!canManageAny) return NextResponse.json({ error: "Only managers and admins can reassign output ownership" }, { status: 403 });
+    const owner = await db.query.consultants.findFirst({ columns: { id: true }, where: eq(consultants.id, parsed.data.ownerConsultantId) });
+    if (!owner) return NextResponse.json({ error: "Selected output owner was not found" }, { status: 400 });
+  }
 
   const domain = parsed.data.domain ?? current.domain;
   const alignmentWasEdited = parsed.data.domain !== undefined || parsed.data.portfolioId !== undefined
@@ -92,6 +97,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       internalFunctionId: domain === "internal_ops" ? links.internalFunctionId : null,
     } : {}),
     ...(ownConsultantId ? { ownerConsultantId: ownConsultantId } : {}),
+    ...(canManageAny && parsed.data.ownerConsultantId ? { ownerConsultantId: parsed.data.ownerConsultantId } : {}),
     deadline: parsed.data.deadline === undefined ? undefined : parsed.data.deadline === null ? null : new Date(parsed.data.deadline),
     workloadScore,
     updatedAt: new Date(),

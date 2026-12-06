@@ -5,6 +5,7 @@ export const consultantStatusEnum = pgEnum("consultant_status", [
   "active",
   "on_leave",
   "unavailable",
+  "sick",
   "offboarded",
 ]);
 
@@ -16,6 +17,7 @@ export const consultants = pgTable("consultants", {
   organisationalAlignment: text("organisational_alignment"), // team / unit / practice area
   status: consultantStatusEnum("status").notNull().default("active"),
   weeklyCapacityHours: integer("weekly_capacity_hours").notNull().default(40),
+  commercialAmbitionUsd: integer("commercial_ambition_usd").notNull().default(0),
   bio: text("bio"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),

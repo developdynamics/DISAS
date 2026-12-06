@@ -11,7 +11,7 @@ const profileSchema = z.object({
   jobTitle: z.string().trim().min(2).max(200).optional(),
   organisationalAlignment: z.string().trim().max(300).nullable().optional(),
   weeklyCapacityHours: z.number().int().min(1).max(80).optional(),
-  status: z.enum(["active", "on_leave"]).optional(),
+  status: z.enum(["active", "on_leave", "unavailable", "sick"]).optional(),
   bio: z.string().trim().max(5000).nullable().optional(),
   skills: z.array(z.object({ name: z.string().trim().min(1).max(100), proficiency: z.number().int().min(1).max(5) })).max(100).optional(),
   expertise: z.array(z.string().trim().min(1).max(200)).max(100).optional(),

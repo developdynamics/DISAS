@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import Link from "next/link";
 import {
   BarChart3,
@@ -15,6 +15,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
+import { DisasInsights, type DashboardSummary } from "@/components/disas-insights";
 
 const SIDEBAR_KEY = "disas-sidebar-collapsed";
 const pages = [
@@ -25,6 +26,7 @@ const pages = [
   { key: "leave", label: "Out of Office", icon: CalendarDays },
   { key: "capacity", label: "Capacity", icon: ClipboardList },
   { key: "isr", label: "ISR tickets", icon: Ticket },
+  { key: "viz", label: "Viz", icon: BarChart3 },
 ] as const;
 
 type PageKey = (typeof pages)[number]["key"];
@@ -93,6 +95,7 @@ type DashboardData = {
   leave: LeaveRequest[];
   allocations: Allocation[];
   tickets: TicketRow[];
+  summary: DashboardSummary;
 };
 
 const domains: Record<OutputDomain, string> = {
@@ -136,11 +139,11 @@ export default function GeneralDashboardClient() {
     if (!quiet) setLoading(true);
     setError("");
     try {
-      const paths = ["/api/consultants/me", "/api/consultants/directory", "/api/workstreams", "/api/dependencies", "/api/leave", "/api/capacity/allocations", "/api/isr"];
+      const paths = ["/api/consultants/me", "/api/consultants/directory", "/api/workstreams", "/api/dependencies", "/api/leave", "/api/capacity/allocations", "/api/isr", "/api/dashboard/summary"];
       const responses = await Promise.all(paths.map((path) => fetch(path, { cache: "no-store" })));
       const badIndex = responses.findIndex((response) => !response.ok);
       if (badIndex >= 0) throw new Error(`Could not load ${paths[badIndex].replace("/api/", "")} data (${responses[badIndex].status}).`);
-      const [profile, directory, outputs, dependencies, leave, allocations, tickets] = await Promise.all(responses.map((response) => response.json()));
+      const [profile, directory, outputs, dependencies, leave, allocations, tickets, summary] = await Promise.all(responses.map((response) => response.json()));
       const self: Profile = profile;
       const people: Person[] = directory.map((person: any) => ({
         id: person.id,
@@ -149,7 +152,7 @@ export default function GeneralDashboardClient() {
         role: person.role,
         image: person.image ?? (person.id === self.id ? profile.user?.image ?? null : null),
       }));
-      setData({ profile: self, people, outputs, dependencies, leave, allocations, tickets });
+      setData({ profile: self, people, outputs, dependencies, leave, allocations, tickets, summary });
       setTicketForm((current) => ({ ...current, assigneeId: current.assigneeId || people[0]?.id || "" }));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Dashboard data could not be loaded.");
@@ -269,12 +272,13 @@ export default function GeneralDashboardClient() {
         <div className="min-h-[calc(100vh-92px)] p-4 lg:p-8">
           {error ? <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
           {page === "overview" ? <OverviewPage profileName={profileName} outputs={ownedOutputs} allocations={activeAllocations} capacity={capacity} utilization={utilization} delayed={delayedOutputs.length} tickets={openTickets.length} leave={upcomingLeave} dependencies={relatedDependencies} people={personById} onNavigate={setPage} /> : null}
+          {page === "viz" ? <DisasInsights summary={data.summary} title="DISAS delivery overview" /> : null}
           {page === "people" ? <PeoplePage people={visiblePeople} ownId={data.profile.id} search={search} setSearch={setSearch} /> : null}
           {page === "workstreams" ? <WorkstreamsPage outputs={data.outputs} ownId={data.profile.id} people={personById} onStatusChange={changeOutputStatus} saving={saving} /> : null}
           {page === "dependencies" ? <DependenciesPage dependencies={relatedDependencies} people={personById} outputs={outputById} ownId={data.profile.id} /> : null}
           {page === "leave" ? <LeavePage requests={data.leave} form={leaveForm} setForm={setLeaveForm} open={leaveOpen} setOpen={setLeaveOpen} onSubmit={submitLeave} saving={saving} error={formError} /> : null}
           {page === "capacity" ? <CapacityPage allocations={activeAllocations} outputs={outputById} capacity={capacity} allocated={allocatedHours} /> : null}
-          {page === "isr" ? <ISRPage tickets={data.tickets} people={personById} form={ticketForm} setForm={setTicketForm} open={ticketOpen} setOpen={setTicketOpen} onSubmit={submitTicket} saving={saving} error={formError} ownId={data.profile.id} /> : null}
+          {page === "isr" ? <ISRPage tickets={data.tickets} people={personById} form={ticketForm} setForm={setTicketForm} open={ticketOpen} setOpen={setTicketOpen} onSubmit={submitTicket} saving={saving} error={formError} ownId={data.profile.id} onUpdated={() => refresh(true)} /> : null}
         </div>
       </div>
     </main>
@@ -332,11 +336,60 @@ function CapacityPage({ allocations, outputs, capacity, allocated }: { allocatio
   return <div className="space-y-4"><Card title="Your weekly capacity"><p className="text-2xl font-semibold">{allocated}h / {capacity}h <span className="text-base font-normal text-[var(--ink-soft)]">({percent}%)</span></p><div className="mt-3 h-2 rounded bg-[var(--panel-2)]"><span className={`block h-2 rounded ${percent > 100 ? "bg-red-600" : percent > 85 ? "bg-amber-500" : "bg-emerald-600"}`} style={{ width: `${Math.min(percent, 100)}%` }} /></div></Card><Card title="Active allocations">{allocations.length ? <div className="space-y-2">{allocations.map((row) => <p key={row.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-[var(--panel-2)] p-3 text-sm"><span>{outputs.get(row.outputId)?.name ?? "Workstream"}</span><span>{row.allocatedHoursPerWeek}h/week · since {dateLabel(row.startDate)}</span></p>)}</div> : <Empty>No active allocations are recorded.</Empty>}</Card></div>;
 }
 
-function ISRPage({ tickets, people, form, setForm, open, setOpen, onSubmit, saving, error, ownId }: { tickets: TicketRow[]; people: Map<string, Person>; form: { assigneeId: string; category: string; subject: string; description: string }; setForm: Dispatch<SetStateAction<{ assigneeId: string; category: string; subject: string; description: string }>>; open: boolean; setOpen: (open: boolean) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; saving: boolean; error: string; ownId: string }) {
+function ISRPage({ tickets, people, form, setForm, open, setOpen, onSubmit, saving, error, ownId, onUpdated }: { tickets: TicketRow[]; people: Map<string, Person>; form: { assigneeId: string; category: string; subject: string; description: string }; setForm: Dispatch<SetStateAction<{ assigneeId: string; category: string; subject: string; description: string }>>; open: boolean; setOpen: (open: boolean) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; saving: boolean; error: string; ownId: string; onUpdated: () => Promise<void> }) {
   const received = tickets.filter((ticket) => ticket.assignedToId === ownId);
   const sent = tickets.filter((ticket) => ticket.requesterId === ownId);
-  return <Card title="Internal service requests" action={<button type="button" onClick={() => setOpen(!open)} className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white">{open ? "Cancel" : "New ticket"}</button>}>{open ? <form onSubmit={onSubmit} className="mb-4 grid gap-3 rounded-lg bg-[var(--panel-2)] p-4 md:grid-cols-2"><label className="text-xs font-medium">Service area<select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} className="mt-1 w-full rounded border border-[var(--rule)] bg-[var(--panel)] p-2 text-sm">{serviceAreas.map((area) => <option key={area}>{area}</option>)}</select></label><label className="text-xs font-medium">Assign to<select value={form.assigneeId} onChange={(event) => setForm({ ...form, assigneeId: event.target.value })} className="mt-1 w-full rounded border border-[var(--rule)] bg-[var(--panel)] p-2 text-sm">{Array.from(people.values()).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label><label className="text-xs font-medium md:col-span-2">Subject<input required minLength={3} maxLength={300} value={form.subject} onChange={(event) => setForm({ ...form, subject: event.target.value })} className="mt-1 w-full rounded border border-[var(--rule)] bg-[var(--panel)] p-2 text-sm" /></label><label className="text-xs font-medium md:col-span-2">Details<textarea required minLength={3} maxLength={5000} rows={3} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} className="mt-1 w-full rounded border border-[var(--rule)] bg-[var(--panel)] p-2 text-sm" /></label>{error ? <p role="alert" className="text-sm text-red-700 md:col-span-2">{error}</p> : null}<button disabled={saving} className="w-fit rounded bg-dd-red px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Submitting…" : "Submit ticket"}</button></form> : null}<div className="space-y-5"><TicketTable title="Assigned to me" rows={received} people={people} ownId={ownId} /><TicketTable title="Raised by me" rows={sent} people={people} ownId={ownId} /></div></Card>;
+  return <Card title="Internal service requests" action={<button type="button" onClick={() => setOpen(!open)} className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white">{open ? "Cancel" : "New ticket"}</button>}>{open ? <form onSubmit={onSubmit} className="mb-4 grid gap-3 rounded-lg bg-[var(--panel-2)] p-4 md:grid-cols-2"><label className="text-xs font-medium">Service area<select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} className="mt-1 w-full rounded border border-[var(--rule)] bg-[var(--panel)] p-2 text-sm">{serviceAreas.map((area) => <option key={area}>{area}</option>)}</select></label><label className="text-xs font-medium">Assign to<select value={form.assigneeId} onChange={(event) => setForm({ ...form, assigneeId: event.target.value })} className="mt-1 w-full rounded border border-[var(--rule)] bg-[var(--panel)] p-2 text-sm">{Array.from(people.values()).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label><label className="text-xs font-medium md:col-span-2">Subject<input required minLength={3} maxLength={300} value={form.subject} onChange={(event) => setForm({ ...form, subject: event.target.value })} className="mt-1 w-full rounded border border-[var(--rule)] bg-[var(--panel)] p-2 text-sm" /></label><label className="text-xs font-medium md:col-span-2">Details<textarea required minLength={3} maxLength={5000} rows={3} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} className="mt-1 w-full rounded border border-[var(--rule)] bg-[var(--panel)] p-2 text-sm" /></label>{error ? <p role="alert" className="text-sm text-red-700 md:col-span-2">{error}</p> : null}<button disabled={saving} className="w-fit rounded bg-dd-red px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Submitting…" : "Submit ticket"}</button></form> : null}<div className="space-y-5"><TicketTable title="Assigned to me" rows={received} people={people} ownId={ownId} onUpdated={onUpdated} /><TicketTable title="Raised by me" rows={sent} people={people} ownId={ownId} onUpdated={onUpdated} /></div></Card>;
 }
-function TicketTable({ title, rows, people, ownId }: { title: string; rows: TicketRow[]; people: Map<string, Person>; ownId: string }) {
-  return <section><h3 className="mb-2 font-semibold">{title}</h3>{rows.length ? <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-sm"><thead className="bg-[var(--panel-2)] text-xs uppercase"><tr><th className="px-3 py-3">Subject</th><th>Other person</th><th>Area</th><th>Status</th><th>Opened</th></tr></thead><tbody className="divide-y divide-[var(--rule)]">{rows.map((ticket) => { const otherPersonId = ticket.requesterId === ownId ? ticket.assignedToId : ticket.requesterId; return <tr key={ticket.id}><td className="px-3 py-3 font-medium">{ticket.subject}<p className="mt-1 text-xs font-normal text-[var(--ink-soft)]">{ticket.description}</p></td><td>{otherPersonId ? people.get(otherPersonId)?.name ?? "—" : "—"}</td><td>{ticket.category ?? "—"}</td><td><Badge status={ticket.status} /></td><td>{dateLabel(ticket.createdAt)}</td></tr>; })}</tbody></table></div> : <Empty>No tickets in this list.</Empty>}</section>;
+
+type TicketMessage = { id: string; authorConsultantId: string; authorName: string | null; body: string; createdAt: string };
+function TicketTable({ title, rows, people, ownId, onUpdated }: { title: string; rows: TicketRow[]; people: Map<string, Person>; ownId: string; onUpdated: () => Promise<void> }) {
+  const [expanded, setExpanded] = useState("");
+  const [messages, setMessages] = useState<TicketMessage[]>([]);
+  const [reply, setReply] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [threadError, setThreadError] = useState("");
+
+  async function loadThread(ticketId: string) {
+    const response = await fetch(`/api/isr/${ticketId}`, { cache: "no-store" });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error ?? "This ticket could not be opened.");
+    setMessages(result.messages ?? []);
+  }
+
+  async function toggle(ticketId: string) {
+    setThreadError("");
+    if (expanded === ticketId) { setExpanded(""); return; }
+    setExpanded(ticketId);
+    setMessages([]);
+    try { await loadThread(ticketId); }
+    catch (reason) { setThreadError(reason instanceof Error ? reason.message : "This ticket could not be opened."); }
+  }
+
+  async function sendReply(event: FormEvent<HTMLFormElement>, ticketId: string) {
+    event.preventDefault();
+    setBusy(true);
+    setThreadError("");
+    try {
+      const response = await fetch(`/api/isr/${ticketId}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: reply }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Message could not be sent.");
+      setReply("");
+      await loadThread(ticketId);
+    } catch (reason) {
+      setThreadError(reason instanceof Error ? reason.message : "Message could not be sent.");
+    } finally { setBusy(false); }
+  }
+
+  async function markDone(ticketId: string) {
+    setBusy(true);
+    setThreadError("");
+    const response = await fetch(`/api/isr/${ticketId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "resolved" }) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) setThreadError(result.error ?? "Ticket could not be updated.");
+    else await onUpdated();
+    setBusy(false);
+  }
+
+  return <section><h3 className="mb-2 font-semibold">{title}</h3>{rows.length ? <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left text-sm"><thead className="bg-[var(--panel-2)] text-xs uppercase"><tr><th className="px-3 py-3">Subject</th><th>Other person</th><th>Area</th><th>Status</th><th>Opened</th></tr></thead><tbody className="divide-y divide-[var(--rule)]">{rows.map((ticket) => { const otherPersonId = ticket.requesterId === ownId ? ticket.assignedToId : ticket.requesterId; const isOpen = expanded === ticket.id; return <Fragment key={ticket.id}><tr><td className="px-3 py-3 font-medium"><button type="button" onClick={() => void toggle(ticket.id)} className="text-left hover:text-dd-red hover:underline">{ticket.subject}</button><p className="mt-1 text-xs font-normal text-[var(--ink-soft)]">{ticket.description}</p></td><td>{otherPersonId ? people.get(otherPersonId)?.name ?? "—" : "—"}</td><td>{ticket.category ?? "—"}</td><td><Badge status={ticket.status} /></td><td>{dateLabel(ticket.createdAt)}</td></tr>{isOpen ? <tr><td colSpan={5} className="bg-[var(--panel-2)] p-4"><div className="space-y-3">{messages.map((message) => <article key={message.id} className="rounded-lg border border-[var(--rule)] bg-[var(--panel)] p-3"><p className="text-xs font-semibold">{message.authorName ?? people.get(message.authorConsultantId)?.name ?? "User"}</p><p className="mt-1 whitespace-pre-wrap text-sm">{message.body}</p></article>)}{!messages.length ? <p className="text-sm text-[var(--ink-soft)]">No messages yet.</p> : null}{threadError ? <p role="alert" className="text-sm text-red-700">{threadError}</p> : null}<form onSubmit={(event) => void sendReply(event, ticket.id)} className="flex flex-col gap-2 sm:flex-row"><input aria-label="Reply to ticket" value={reply} onChange={(event) => setReply(event.target.value)} maxLength={4000} required placeholder="Write a message to the other person" className="min-w-0 flex-1 rounded-md border border-[var(--rule)] bg-[var(--panel)] px-3 py-2 text-sm" /><button disabled={busy} className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Send message</button>{ticket.assignedToId === ownId && ticket.status !== "resolved" && ticket.status !== "closed" ? <button type="button" disabled={busy} onClick={() => void markDone(ticket.id)} className="rounded-md border border-emerald-300 px-3 py-2 text-sm font-semibold text-emerald-800 disabled:opacity-50">Mark done</button> : null}</form></div></td></tr> : null}</Fragment>; })}</tbody></table></div> : <Empty>No tickets in this list.</Empty>}</section>;
 }

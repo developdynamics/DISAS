@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
-import { consultantExpertise, consultantSkills, consultants, expertiseAreas, skills, users } from "@/db/schema";
+import { consultantExpertise, consultantKeyPortfolios, consultantSkills, consultants, consultantStrongSeconds, expertiseAreas, skills, users } from "@/db/schema";
 import { can } from "@/lib/permissions";
 import { getConsultantIdForUser, getRequestIdentity } from "@/lib/request-auth";
 
@@ -14,13 +14,16 @@ const updateSchema = z.object({
   status: z.enum(["active", "on_leave", "unavailable", "offboarded"]).optional(),
   weeklyCapacityHours: z.number().int().min(1).max(80).optional(),
   bio: z.string().trim().max(5000).nullable().optional(),
+  keyPortfolios: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+  strongSeconds: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+  commercialAmbitionUsd: z.number().int().min(0).max(2_000_000_000).optional(),
 }).refine((value) => Object.values(value).some((field) => field !== undefined), "Provide a field to update.");
 
 async function loadConsultant(id: string) {
   const consultant = await db.query.consultants.findFirst({ where: eq(consultants.id, id) });
   if (!consultant) return null;
 
-  const [user, skillRows, expertiseRows] = await Promise.all([
+  const [user, skillRows, expertiseRows, keyPortfolioRows, strongSecondRows] = await Promise.all([
     db.query.users.findFirst({
       columns: { id: true, name: true, email: true, image: true, role: true },
       where: eq(users.id, consultant.userId),
@@ -33,9 +36,20 @@ async function loadConsultant(id: string) {
       .from(consultantExpertise)
       .innerJoin(expertiseAreas, eq(consultantExpertise.expertiseAreaId, expertiseAreas.id))
       .where(eq(consultantExpertise.consultantId, id)),
+    db.select({ name: consultantKeyPortfolios.name }).from(consultantKeyPortfolios)
+      .where(eq(consultantKeyPortfolios.consultantId, id)).orderBy(consultantKeyPortfolios.sortOrder),
+    db.select({ name: consultantStrongSeconds.name }).from(consultantStrongSeconds)
+      .where(eq(consultantStrongSeconds.consultantId, id)).orderBy(consultantStrongSeconds.sortOrder),
   ]);
 
-  return { ...consultant, user, skills: skillRows, expertise: expertiseRows.map((item) => item.name) };
+  return {
+    ...consultant,
+    user,
+    skills: skillRows,
+    expertise: expertiseRows.map((item) => item.name),
+    keyPortfolios: keyPortfolioRows.map((item) => item.name),
+    strongSeconds: strongSecondRows.map((item) => item.name),
+  };
 }
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -70,11 +84,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params;
   if (!idSchema.safeParse(id).success) return NextResponse.json({ error: "Invalid consultant id" }, { status: 400 });
 
-  const [updated] = await db.update(consultants)
-    .set({ ...parsed.data, updatedAt: new Date() })
-    .where(eq(consultants.id, id))
-    .returning({ id: consultants.id });
-  if (!updated) return NextResponse.json({ error: "Consultant not found" }, { status: 404 });
+  const current = await db.query.consultants.findFirst({ columns: { id: true }, where: eq(consultants.id, id) });
+  if (!current) return NextResponse.json({ error: "Consultant not found" }, { status: 404 });
+  const { keyPortfolios, strongSeconds, jobTitle, organisationalAlignment, status, weeklyCapacityHours, bio, commercialAmbitionUsd } = parsed.data;
+  const uniqueNames = (values: string[]) => [...new Map(values.map((value) => [value.toLocaleLowerCase(), value.trim()])).values()];
+  await db.transaction(async (tx) => {
+    const consultantFields = { jobTitle, organisationalAlignment, status, weeklyCapacityHours, bio, commercialAmbitionUsd };
+    if (Object.values(consultantFields).some((field) => field !== undefined)) {
+      await tx.update(consultants).set({ ...consultantFields, updatedAt: new Date() }).where(eq(consultants.id, id));
+    }
+    if (keyPortfolios !== undefined) {
+      await tx.delete(consultantKeyPortfolios).where(eq(consultantKeyPortfolios.consultantId, id));
+      const rows = uniqueNames(keyPortfolios);
+      if (rows.length) await tx.insert(consultantKeyPortfolios).values(rows.map((name, sortOrder) => ({ consultantId: id, name, sortOrder })));
+    }
+    if (strongSeconds !== undefined) {
+      await tx.delete(consultantStrongSeconds).where(eq(consultantStrongSeconds.consultantId, id));
+      const rows = uniqueNames(strongSeconds);
+      if (rows.length) await tx.insert(consultantStrongSeconds).values(rows.map((name, sortOrder) => ({ consultantId: id, name, sortOrder })));
+    }
+  });
 
   return NextResponse.json(await loadConsultant(id));
 }

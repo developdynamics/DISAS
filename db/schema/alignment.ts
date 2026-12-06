@@ -23,6 +23,7 @@ export const clients = pgTable("clients", {
 export const clientProjects = pgTable("client_projects", {
   id: uuid("id").primaryKey().defaultRandom(),
   clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  portfolioId: uuid("portfolio_id").references(() => portfolios.id, { onDelete: "set null" }),
   name: text("name").notNull(),
   leadConsultantId: uuid("lead_consultant_id").references(() => consultants.id),
 });

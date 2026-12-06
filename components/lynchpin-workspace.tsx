@@ -14,6 +14,7 @@ import {
   History,
   Laptop,
   LogOut,
+  Settings,
   Pencil,
   Plus,
   Save,
@@ -21,11 +22,13 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
+import { MonthlyOutputsPanel } from "@/components/monthly-outputs-panel";
+import { NotificationBell } from "@/components/notification-bell";
 
 type WorkspaceView = "dashboard" | "profile";
 type ProfileTab = "overview" | "skills" | "outputs" | "history";
-type SheetType = "leave" | "isr";
-type PersonStatus = "Active" | "Out of Office";
+type SheetType = "leave" | "isr" | "operational";
+type PersonStatus = "Active" | "Out of Office" | "Do Not Disturb" | "Sick";
 type OutputStatus = "Delayed" | "In progress" | "Not started" | "On track" | "Completed" | "Cancelled";
 type OutputDomain = "Pillar" | "Client" | "Internal Ops";
 type IsrCategory = "Pillar I" | "Pillar II" | "Pillar III" | "Admin" | "Comms" | "Finance" | "Institutional Stewardship";
@@ -72,6 +75,7 @@ type Output = {
   deadlineValue: string;
   score: number;
   timeRequirementHours: number;
+  supportingConsultantIds: string[];
   activities: Activity[];
 };
 
@@ -160,7 +164,7 @@ const profileTabs: Array<{ id: ProfileTab; label: string; icon: LucideIcon }> = 
 ];
 
 const pillarOptions = ["Cross-Pillar - Product/Data", "Institutional Backbone", "Pillar 1 - Insights Hub", "Pillar 2 - Innovation Lab", "Pillar 3 - Investment Catalyst"];
-const statusOptions: PersonStatus[] = ["Active", "Out of Office"];
+const statusOptions: PersonStatus[] = ["Active", "Out of Office", "Do Not Disturb", "Sick"];
 
 function clonePerson(person: Person): Person {
   return {
@@ -195,8 +199,12 @@ function statusClass(status: PersonStatus | OutputStatus) {
     return "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300";
   }
 
-  if (status === "Delayed") {
+  if (status === "Do Not Disturb" || status === "Delayed") {
     return "border-red-200 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300";
+  }
+
+  if (status === "Sick") {
+    return "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-300";
   }
 
   if (status === "In progress") {
@@ -220,7 +228,7 @@ function progressColor(percent: number) {
 
 function personFromApi(profile: any): Person {
   const name = profile.user?.name?.trim() || profile.user?.email?.split("@")[0] || "Lynchpin";
-  const status: PersonStatus = profile.status === "on_leave" ? "Out of Office" : "Active";
+  const status: PersonStatus = profile.status === "on_leave" ? "Out of Office" : profile.status === "unavailable" ? "Do Not Disturb" : profile.status === "sick" ? "Sick" : "Active";
   return {
     id: profile.id,
     name,
@@ -244,11 +252,14 @@ function profilePatchPayload(person: Person) {
     jobTitle: person.title,
     organisationalAlignment: person.pillar,
     weeklyCapacityHours: person.capacity,
-    status: person.status === "Out of Office" ? "on_leave" : "active",
     bio: person.bio,
     skills: person.skills.map((skill) => ({ name: skill.name, proficiency: skill.level })),
     expertise: person.expertise,
   };
+}
+
+function statusApiValue(status: PersonStatus) {
+  return status === "Out of Office" ? "on_leave" : status === "Do Not Disturb" ? "unavailable" : status === "Sick" ? "sick" : "active";
 }
 
 function ticketsFromApi(rows: any[], directory: Array<{ id: string; name: string; initials: string; role: string; image?: string | null }>): AssignedTicket[] {
@@ -294,6 +305,7 @@ function outputFromApi(output: any): Output {
     deadlineValue: output.deadline ? new Date(output.deadline).toISOString().slice(0, 10) : "",
     score: output.workloadScore ?? 0,
     timeRequirementHours: output.timeRequirementHours ?? 0,
+    supportingConsultantIds: output.supportingConsultantIds ?? [],
     activities: (output.activities ?? []).map((activity: any) => ({ id: activity.id, name: activity.name, done: activity.status === "completed" })),
   };
 }
@@ -323,7 +335,6 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
     title: seedPerson.title,
     pillar: seedPerson.pillar,
     capacity: String(seedPerson.capacity),
-    status: seedPerson.status,
     bio: seedPerson.bio,
   });
 
@@ -358,7 +369,6 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
           title: nextPerson.title,
           pillar: nextPerson.pillar,
           capacity: String(nextPerson.capacity),
-          status: nextPerson.status,
           bio: nextPerson.bio,
         });
         if (outputsResponse.ok) {
@@ -449,10 +459,26 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
       title: person.title,
       pillar: person.pillar,
       capacity: String(person.capacity),
-      status: person.status,
       bio: person.bio,
     });
     setEditing(true);
+  }
+
+  async function changeStatus(status: PersonStatus) {
+    if (status === person.status) return;
+    const previous = person.status;
+    setPerson((current) => ({ ...current, status }));
+    try {
+      const response = await fetch("/api/consultants/me", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: statusApiValue(status) }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Status could not be saved.");
+      const persistedStatus = personFromApi(result).status;
+      setPerson((current) => ({ ...current, status: persistedStatus }));
+      showToast(`Status set to ${status}`);
+    } catch {
+      setPerson((current) => ({ ...current, status: previous }));
+      showToast("Status could not be saved");
+    }
   }
 
   async function saveEdit() {
@@ -463,7 +489,6 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
       title: form.title.trim() || person.title,
       pillar: form.pillar,
       capacity: Number.isFinite(capacity) && capacity > 0 ? capacity : person.capacity,
-      status: form.status,
       bio: form.bio.trim(),
     };
 
@@ -482,7 +507,7 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
       const savedPerson = personFromApi(result);
       savedProfileSignature.current = JSON.stringify(profilePatchPayload(savedPerson));
       setPerson(savedPerson);
-      setForm({ name: savedPerson.name, title: savedPerson.title, pillar: savedPerson.pillar, capacity: String(savedPerson.capacity), status: savedPerson.status, bio: savedPerson.bio });
+      setForm({ name: savedPerson.name, title: savedPerson.title, pillar: savedPerson.pillar, capacity: String(savedPerson.capacity), bio: savedPerson.bio });
       setDraft(null);
       setEditing(false);
       showToast("Profile updated");
@@ -660,11 +685,6 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
     }
   }
 
-  async function refreshOutputs() {
-    const response = await fetch("/api/workstreams", { cache: "no-store" });
-    if (response.ok) setOutputs((await response.json()).map(outputFromApi));
-  }
-
   if (profileLoading) {
     return <main className="grid min-h-screen place-items-center bg-[var(--bg)] p-6 text-sm text-[var(--ink-soft)]">Loading your DISAS profile…</main>;
   }
@@ -674,7 +694,7 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
 
   return (
     <main className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      <TopWorkspaceNav person={person} view={view} goView={goView} />
+      <TopWorkspaceNav person={person} view={view} goView={goView} isAdmin={isAdmin} onStatusChange={changeStatus} />
 
       {view === "dashboard" ? (
         <DashboardView
@@ -695,8 +715,6 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
       ) : (
         <ProfileView
           person={person}
-          outputs={outputs}
-          refreshOutputs={refreshOutputs}
           editing={editing}
           tab={profileTab}
           form={form}
@@ -719,7 +737,6 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
           handleExpertiseKeyDown={handleExpertiseKeyDown}
           handlePhotoChange={handlePhotoChange}
           removePhoto={removePhoto}
-          isAdmin={isAdmin}
           profileSaving={profileSaving}
         />
       )}
@@ -727,6 +744,7 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
       {sheet ? (
         <ActionSheet
           sheet={sheet}
+          requestorId={person.id ?? ""}
           closeSheet={closeSheet}
           submitSheet={submitSheet}
         />
@@ -749,11 +767,42 @@ function TopWorkspaceNav({
   person,
   view,
   goView,
+  isAdmin,
+  onStatusChange,
 }: {
   person: Person;
   view: WorkspaceView;
   goView: (view: WorkspaceView) => void;
+  isAdmin: boolean;
+  onStatusChange: (status: PersonStatus) => Promise<void>;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [pulseStatus, setPulseStatus] = useState<PersonStatus | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
+  const statusStyles: Record<PersonStatus, string> = {
+    Active: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    "Out of Office": "border-neutral-300 bg-neutral-100 text-neutral-700",
+    "Do Not Disturb": "border-red-200 bg-red-50 text-red-800",
+    Sick: "border-blue-200 bg-blue-50 text-blue-800",
+  };
+  const statusEmojis: Record<PersonStatus, string> = { Active: "🟢", "Out of Office": "🌙", "Do Not Disturb": "🔕", Sick: "🤒" };
+  async function selectStatus(status: PersonStatus) {
+    setStatusSaving(true);
+    setStatusOpen(false);
+    setPulseStatus(status);
+    window.setTimeout(() => setPulseStatus(null), 850);
+    await onStatusChange(status);
+    setStatusSaving(false);
+  }
+  async function logout() {
+    setSigningOut(true);
+    setSignOutError("");
+    try { await signOut({ redirectTo: "/login" }); }
+    catch { setSigningOut(false); setSignOutError("Could not sign out. Please try again."); }
+  }
   return (
     <header className="sticky top-0 z-20 border-b border-[var(--rule)] bg-[var(--bg)]/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur sm:px-6">
       <div className="mx-auto flex h-14 max-w-[1180px] items-center gap-3">
@@ -775,15 +824,15 @@ function TopWorkspaceNav({
           ))}
         </nav>
         <div className="flex-1" />
-        <Link
-          href="/gendashboard"
-          className="inline-flex items-center gap-2 rounded-[8px] border border-[var(--rule)] bg-[var(--panel)] px-3 py-2 text-[13px] font-medium text-[var(--ink)] transition hover:border-[var(--rule-strong)] hover:bg-[var(--panel-2)]"
-        >
-          <Gauge className="size-4" aria-hidden="true" />
-          <span className="hidden sm:inline">General dashboard</span>
-          <span className="sm:hidden">General</span>
-        </Link>
-        <Avatar initials={person.initials} photoUrl={person.photoUrl} size="sm" />
+        <div className="relative">
+          <button type="button" disabled={statusSaving} onClick={() => { setStatusOpen((open) => !open); setMenuOpen(false); }} aria-expanded={statusOpen} className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-semibold transition disabled:opacity-60 ${statusStyles[person.status]}`}><span className={pulseStatus === person.status ? "inline-block animate-bounce" : "inline-block"}>{statusEmojis[person.status]}</span><span className="hidden sm:inline">{person.status}</span><ChevronRight className={`size-3 rotate-90 transition-transform ${statusOpen ? "rotate-[270deg]" : ""}`} /></button>
+          {statusOpen ? <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-[var(--rule)] bg-[var(--panel)] p-1.5 shadow-xl">{statusOptions.map((status) => <button key={status} type="button" onClick={() => void selectStatus(status)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--panel-2)] ${status === person.status ? "font-semibold" : ""}`}><span className={pulseStatus === status ? "animate-bounce" : ""}>{statusEmojis[status]}</span>{status}<span className="ml-auto text-xs text-[var(--ink-faint)]">{status === "Active" ? "Available" : status === "Out of Office" ? "Away" : status === "Do Not Disturb" ? "Mute alerts" : "Unwell"}</span></button>)}</div> : null}
+        </div>
+        <NotificationBell />
+        <div className="relative">
+          <button type="button" onClick={() => { setMenuOpen((open) => !open); setStatusOpen(false); }} aria-label="Open account menu" aria-expanded={menuOpen} className="flex size-10 items-center justify-center rounded-lg border border-[var(--rule)] bg-[var(--panel)] hover:bg-[var(--panel-2)]"><Settings className="size-4" /></button>
+          {menuOpen ? <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-[var(--rule)] bg-[var(--panel)] p-1.5 shadow-xl"><Link href="/gendashboard" onClick={() => setMenuOpen(false)} className="block rounded-lg px-3 py-2 text-sm hover:bg-[var(--panel-2)]">General dashboard</Link>{isAdmin ? <Link href="/dashboard" onClick={() => setMenuOpen(false)} className="block rounded-lg px-3 py-2 text-sm hover:bg-[var(--panel-2)]">Admin dashboard</Link> : null}<button type="button" onClick={() => void logout()} disabled={signingOut} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50 disabled:opacity-50"><LogOut className="size-4" />{signingOut ? "Signing out…" : "Log out"}</button>{signOutError ? <p role="alert" className="px-3 py-2 text-xs text-red-700">{signOutError}</p> : null}</div> : null}
+        </div>
       </div>
     </header>
   );
@@ -1052,6 +1101,7 @@ function DashboardSidebar({ openSheet, leaveBalances, leaveRequests, resubmitLea
         <div className="mt-3 space-y-2">
           <ActionButton icon={CalendarDays} label="Request Out of Office" onClick={(event) => openSheet("leave", event.currentTarget)} />
           <ActionButton icon={Laptop} label="Raise ISR ticket" onClick={(event) => openSheet("isr", event.currentTarget)} />
+          <ActionButton icon={BriefcaseBusiness} label="Logistics, travel or field request" onClick={(event) => openSheet("operational", event.currentTarget)} />
         </div>
       </section>
 
@@ -1064,15 +1114,6 @@ function DashboardSidebar({ openSheet, leaveBalances, leaveRequests, resubmitLea
         </div>
       </section>
 
-      <section className="rounded-[12px] border border-[var(--rule)] bg-[var(--panel)] p-[18px] shadow-[var(--shadow)]">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-soft)]">Recent activity</h2>
-        <div className="mt-4 space-y-4">
-          <ActivityDot tone="teal" text="Manager approved your Nov 18-22 Out of Office request" time="2 days ago" />
-          <ActivityDot tone="orange" text='"Portfolio dashboard rollout" flagged as delayed' time="3 days ago" />
-          <ActivityDot tone="teal" text='"Laptop running slow" moved to in progress' time="5 days ago" />
-          <ActivityDot tone="slate" text='You were added to "IMM pilot workshop"' time="1 week ago" />
-        </div>
-      </section>
     </aside>
   );
 }
@@ -1149,8 +1190,6 @@ function LeaveRequestCard({ request, onResubmit }: {
 
 function ProfileView({
   person,
-  outputs,
-  refreshOutputs,
   editing,
   tab,
   form,
@@ -1173,20 +1212,17 @@ function ProfileView({
   handleExpertiseKeyDown,
   handlePhotoChange,
   removePhoto,
-  isAdmin,
   profileSaving,
 }: {
   person: Person;
-  outputs: Output[];
-  refreshOutputs: () => Promise<void>;
   editing: boolean;
   tab: ProfileTab;
-  form: { name: string; title: string; pillar: string; capacity: string; status: PersonStatus; bio: string };
+  form: { name: string; title: string; pillar: string; capacity: string; bio: string };
   skillName: string;
   skillLevel: number;
   expertiseName: string;
   setTab: (tab: ProfileTab) => void;
-  setForm: React.Dispatch<React.SetStateAction<{ name: string; title: string; pillar: string; capacity: string; status: PersonStatus; bio: string }>>;
+  setForm: React.Dispatch<React.SetStateAction<{ name: string; title: string; pillar: string; capacity: string; bio: string }>>;
   startEdit: () => void;
   saveEdit: () => void;
   cancelEdit: () => void;
@@ -1201,23 +1237,9 @@ function ProfileView({
   handleExpertiseKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   handlePhotoChange: (event: ChangeEvent<HTMLInputElement>) => void;
   removePhoto: () => void;
-  isAdmin: boolean;
   profileSaving: boolean;
 }) {
   const photoInputRef = useRef<HTMLInputElement>(null);
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState("");
-
-  async function handleSignOut() {
-    setSigningOut(true);
-    setSignOutError("");
-    try {
-      await signOut({ redirectTo: "/login" });
-    } catch {
-      setSigningOut(false);
-      setSignOutError("Could not sign out. Please try again.");
-    }
-  }
 
   return (
     <div className="mx-auto max-w-[1180px] space-y-5 px-4 pb-20 pt-6 sm:px-6">
@@ -1283,14 +1305,8 @@ function ProfileView({
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
             {editing ? null : <button type="button" onClick={startEdit} className="inline-flex items-center gap-2 rounded-lg bg-dd-black px-3 py-2 text-sm font-medium text-white transition hover:bg-dd-red"><Pencil className="size-4" aria-hidden="true" />Edit profile</button>}
-            {isAdmin ? <Link href="/dashboard" className="inline-flex items-center rounded-lg border border-neutral-200 px-3 py-2 text-sm font-medium transition hover:bg-neutral-50">admin.dash</Link> : null}
-            <button type="button" onClick={() => void handleSignOut()} disabled={signingOut} className="inline-flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm font-medium transition hover:bg-neutral-50 disabled:cursor-wait disabled:opacity-60">
-              <LogOut className="size-4" aria-hidden="true" />
-              {signingOut ? "Signing out…" : "Log out"}
-            </button>
           </div>
         </div>
-        {signOutError ? <p role="alert" className="mt-3 text-sm text-red-700">{signOutError}</p> : null}
       </section>
 
       <section className="grid gap-5 min-[860px]:grid-cols-[300px_1fr]">
@@ -1337,21 +1353,6 @@ function ProfileView({
                   />
                 ) : (
                   `${person.capacity}h`
-                )}
-              </DetailRow>
-              <DetailRow label="Status" editing={editing}>
-                {editing ? (
-                  <select
-                    value={form.status}
-                    onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as PersonStatus }))}
-                    className="profile-detail-input"
-                  >
-                    {statusOptions.map((status) => (
-                      <option key={status}>{status}</option>
-                    ))}
-                  </select>
-                ) : (
-                  person.status
                 )}
               </DetailRow>
               <DetailRow label="Email" editing={editing}>{person.email}</DetailRow>
@@ -1444,7 +1445,7 @@ function ProfileView({
                 removeSkill={removeSkill}
               />
             ) : tab === "outputs" ? (
-              <OutputsTable outputs={outputs} consultantId={person.id ?? ""} onSaved={refreshOutputs} />
+              person.id ? <MonthlyOutputsPanel consultantId={person.id} /> : <p className="text-sm text-neutral-500">Your consultant profile is still loading.</p>
             ) : (
               <RoleHistory person={person} />
             )}
@@ -1463,8 +1464,8 @@ function OverviewPanel({
 }: {
   person: Person;
   editing: boolean;
-  form: { name: string; title: string; pillar: string; capacity: string; status: PersonStatus; bio: string };
-  setForm: React.Dispatch<React.SetStateAction<{ name: string; title: string; pillar: string; capacity: string; status: PersonStatus; bio: string }>>;
+  form: { name: string; title: string; pillar: string; capacity: string; bio: string };
+  setForm: React.Dispatch<React.SetStateAction<{ name: string; title: string; pillar: string; capacity: string; bio: string }>>;
 }) {
   return (
     <div id="profile-panel-overview" role="tabpanel" className="space-y-4">
@@ -1582,9 +1583,10 @@ function SkillsPanel({
   );
 }
 
-function OutputsTable({ outputs, consultantId, onSaved }: { outputs: Output[]; consultantId: string; onSaved: () => Promise<void> }) {
+function OutputsTable({ outputs, consultantId, canManageOutputs, onSaved }: { outputs: Output[]; consultantId: string; canManageOutputs: boolean; onSaved: () => Promise<void> }) {
   const [options, setOptions] = useState<AlignmentOptions | null>(null);
   const [workItemOptions, setWorkItemOptions] = useState<WorkItemOption[]>([]);
+  const [people, setPeople] = useState<Array<{ id: string; name: string; initials: string; role: string }>>([]);
   const [selectedWorkItemId, setSelectedWorkItemId] = useState("");
   const [form, setForm] = useState<{
     id?: string;
@@ -1593,6 +1595,8 @@ function OutputsTable({ outputs, consultantId, onSaved }: { outputs: Output[]; c
     alignmentId: string;
     status: Output["statusKey"];
     deadline: string;
+    ownerConsultantId: string;
+    supportingConsultantIds: string[];
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -1602,15 +1606,17 @@ function OutputsTable({ outputs, consultantId, onSaved }: { outputs: Output[]; c
     Promise.all([
       fetch("/api/alignment", { cache: "no-store" }),
       fetch("/api/work-item-options", { cache: "no-store" }),
+      fetch("/api/consultants/directory", { cache: "no-store" }),
     ])
-      .then(async ([alignmentResponse, workItemsResponse]) => {
-        if (!alignmentResponse.ok || !workItemsResponse.ok) throw new Error("Could not load output choices");
-        return Promise.all([alignmentResponse.json(), workItemsResponse.json()]);
+      .then(async ([alignmentResponse, workItemsResponse, peopleResponse]) => {
+        if (!alignmentResponse.ok || !workItemsResponse.ok || !peopleResponse.ok) throw new Error("Could not load output choices");
+        return Promise.all([alignmentResponse.json(), workItemsResponse.json(), peopleResponse.json()]);
       })
-      .then(([alignment, workItems]) => {
+      .then(([alignment, workItems, directory]) => {
         if (!cancelled) {
           setOptions(alignment);
           setWorkItemOptions(workItems);
+          setPeople(directory);
         }
       })
       .catch(() => { if (!cancelled) setError("Alignment options could not be loaded."); });
@@ -1666,7 +1672,7 @@ function OutputsTable({ outputs, consultantId, onSaved }: { outputs: Output[]; c
   function startNew() {
     setError("");
     setSelectedWorkItemId("");
-    setForm({ id: undefined, name: "", domain: "pillar", alignmentId: "", status: "not_started", deadline: "" });
+    setForm({ id: undefined, name: "", domain: "pillar", alignmentId: "", status: "not_started", deadline: "", ownerConsultantId: consultantId, supportingConsultantIds: [] });
   }
 
   function startEdit(output: Output) {
@@ -1679,6 +1685,8 @@ function OutputsTable({ outputs, consultantId, onSaved }: { outputs: Output[]; c
       alignmentId: output.alignmentId ?? "",
       status: output.statusKey,
       deadline: output.deadlineValue,
+      ownerConsultantId: output.ownerConsultantId,
+      supportingConsultantIds: output.supportingConsultantIds ?? [],
     });
   }
 
@@ -1701,6 +1709,7 @@ function OutputsTable({ outputs, consultantId, onSaved }: { outputs: Output[]; c
       domain: form.domain,
       [alignmentKey]: form.alignmentId,
       status: form.status,
+      ownerConsultantId: form.ownerConsultantId || consultantId,
       ...(form.deadline ? { deadline: form.deadline } : form.id ? { deadline: null } : {}),
     };
     try {
@@ -1711,6 +1720,13 @@ function OutputsTable({ outputs, consultantId, onSaved }: { outputs: Output[]; c
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error ?? "The output could not be saved.");
+      const supportingResponse = await fetch(`/api/workstreams/${form.id ?? result.id}/supporting`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ consultantIds: form.supportingConsultantIds }),
+      });
+      const supportingResult = await supportingResponse.json().catch(() => ({}));
+      if (!supportingResponse.ok) throw new Error(supportingResult.error ?? "Supporting people could not be saved.");
       await onSaved();
       setForm(null);
     } catch (saveError) {
@@ -1785,6 +1801,8 @@ function OutputsTable({ outputs, consultantId, onSaved }: { outputs: Output[]; c
             Deadline
             <input type="date" value={form.deadline} onChange={(event) => setForm({ ...form, deadline: event.target.value })} className="field-input mt-1" />
           </label>
+          {canManageOutputs ? <label className="block text-xs font-medium text-neutral-600">Output owner<select required value={form.ownerConsultantId} onChange={(event) => setForm({ ...form, ownerConsultantId: event.target.value })} className="field-input mt-1"><option value="">Choose an output owner</option>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label> : null}
+          <label className="block text-xs font-medium text-neutral-600 sm:col-span-2">Supporting individuals<select multiple value={form.supportingConsultantIds} onChange={(event) => setForm({ ...form, supportingConsultantIds: Array.from(event.target.selectedOptions, (option) => option.value) })} className="field-input mt-1 min-h-24">{people.filter((person) => person.id !== form.ownerConsultantId).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select><span className="mt-1 block font-normal text-neutral-500">Selected people are added to the dependency records for this output.</span></label>
           {!choices.length && !error ? <p className="text-sm text-amber-800 sm:col-span-2">No matching alignment options exist yet. Ask an admin to configure them before adding this output.</p> : null}
           {error ? <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}</p> : null}
           <div className="flex gap-2 sm:col-span-2">
@@ -1921,25 +1939,41 @@ function RoleHistory({ person }: { person: Person }) {
 
 function ActionSheet({
   sheet,
+  requestorId,
   closeSheet,
   submitSheet,
 }: {
   sheet: SheetType;
+  requestorId: string;
   closeSheet: () => void;
   submitSheet: (message: string, leaveRequest?: LeaveRequest) => void;
 }) {
   const [ticketCategory, setTicketCategory] = useState<IsrCategory>("Pillar I");
   const [ticketAssigneeId, setTicketAssigneeId] = useState("");
-  const [directory, setDirectory] = useState<Array<{ id: string; name: string; initials: string; role: string; image?: string | null }>>([]);
+  const [directory, setDirectory] = useState<Array<{ id: string; name: string; initials: string; role: string; accessRole: "admin" | "manager" | "consultant"; image?: string | null }>>([]);
   const [leaveType, setLeaveType] = useState("annual");
   const [leaveStart, setLeaveStart] = useState("");
   const [leaveEnd, setLeaveEnd] = useState("");
   const [coverNote, setCoverNote] = useState("");
+  const [managerRecipientId, setManagerRecipientId] = useState("");
+  const [hrRecipientId, setHrRecipientId] = useState("");
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
+  const [operationalType, setOperationalType] = useState("travel");
+  const [operationalPurpose, setOperationalPurpose] = useState("");
+  const [operationalBudget, setOperationalBudget] = useState("");
+  const [operationalCurrency, setOperationalCurrency] = useState("KES");
+  const [operationalStart, setOperationalStart] = useState("");
+  const [operationalEnd, setOperationalEnd] = useState("");
+  const [operationalLocation, setOperationalLocation] = useState("");
+  const [operationalBudgetNotes, setOperationalBudgetNotes] = useState("");
+  const [operationalOutputId, setOperationalOutputId] = useState("");
+  const [outputChoices, setOutputChoices] = useState<Array<{ id: string; name: string }>>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const ticketAssignee = directory.find((consultant) => consultant.id === ticketAssigneeId) ?? directory[0];
+  const managerRecipients = directory.filter((person) => person.accessRole === "manager" && person.id !== requestorId);
+  const hrRecipients = directory.filter((person) => person.accessRole === "admin" && person.id !== requestorId);
   const sheetDetails = {
     leave: {
       title: "Request Out of Office",
@@ -1951,6 +1985,11 @@ function ActionSheet({
       description: "Pick the service area, then choose the specific lynchpin this should go to.",
       toast: "ISR ticket submitted.",
     },
+    operational: {
+      title: "Logistics, travel or field request",
+      description: "Send the purpose, dates, location and estimated budget for approval.",
+      toast: "Operational request submitted.",
+    },
   }[sheet];
 
   useEffect(() => {
@@ -1961,10 +2000,16 @@ function ActionSheet({
         if (cancelled) return;
         setDirectory(rows);
         setTicketAssigneeId((current) => current || rows[0]?.id || "");
+        setManagerRecipientId((current) => current || rows.find((person: any) => person.accessRole === "manager" && person.id !== requestorId)?.id || "");
+        setHrRecipientId((current) => current || rows.find((person: any) => person.accessRole === "admin" && person.id !== requestorId)?.id || "");
       })
       .catch(() => {});
+    fetch("/api/workstreams", { cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() : [])
+      .then((rows) => { if (!cancelled) setOutputChoices(rows.map((row: any) => ({ id: row.id, name: row.name }))); })
+      .catch(() => {});
     return () => { cancelled = true; };
-  }, []);
+  }, [requestorId]);
 
   useEffect(() => {
     function handleKeyDown(event: globalThis.KeyboardEvent) {
@@ -1981,11 +2026,22 @@ function ActionSheet({
       setSubject("");
       setDescription("");
       setSubmitError("");
-    } else {
+    } else if (sheet === "leave") {
       setLeaveType("annual");
       setLeaveStart("");
       setLeaveEnd("");
       setCoverNote("");
+      setSubmitError("");
+    } else {
+      setOperationalType("travel");
+      setOperationalPurpose("");
+      setOperationalBudget("");
+      setOperationalCurrency("KES");
+      setOperationalStart("");
+      setOperationalEnd("");
+      setOperationalLocation("");
+      setOperationalBudgetNotes("");
+      setOperationalOutputId("");
       setSubmitError("");
     }
   }, [sheet]);
@@ -1994,10 +2050,12 @@ function ActionSheet({
     setSubmitting(true);
     setSubmitError("");
     const payload = sheet === "leave"
-      ? { leaveType, startDate: leaveStart, endDate: leaveEnd, workloadSupportNote: coverNote }
-      : { subject, description, category: ticketCategory, assignedToId: ticketAssigneeId || null };
+      ? { leaveType, startDate: leaveStart, endDate: leaveEnd, workloadSupportNote: coverNote, managerRecipientId, hrRecipientId }
+      : sheet === "isr"
+        ? { subject, description, category: ticketCategory, assignedToId: ticketAssigneeId || null }
+        : { type: operationalType, purpose: operationalPurpose, budgetEstimate: Number(operationalBudget), budgetCurrency: operationalCurrency, timeFrameStart: operationalStart, timeFrameEnd: operationalEnd, location: operationalLocation, budgetNotes: operationalBudgetNotes, ...(operationalOutputId ? { outputId: operationalOutputId } : {}) };
     try {
-      const response = await fetch(sheet === "leave" ? "/api/leave" : "/api/isr", {
+      const response = await fetch(sheet === "leave" ? "/api/leave" : sheet === "isr" ? "/api/isr" : "/api/operational-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -2025,7 +2083,7 @@ function ActionSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="sheet-title"
-        className="w-full max-w-[420px] rounded-[14px] border border-[var(--rule)] bg-[var(--panel)] p-[22px] shadow-[var(--shadow)]"
+        className="max-h-[90vh] w-full max-w-[520px] overflow-y-auto rounded-[14px] border border-[var(--rule)] bg-[var(--panel)] p-[22px] shadow-[var(--shadow)]"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -2043,6 +2101,20 @@ function ActionSheet({
         <div className="mt-4 space-y-3">
           {sheet === "leave" ? (
             <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Send to manager">
+                  <select required value={managerRecipientId} onChange={(event) => setManagerRecipientId(event.target.value)} className="field-input">
+                    <option value="">Choose a manager</option>
+                    {managerRecipients.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="HR reviewer">
+                  <select required value={hrRecipientId} onChange={(event) => setHrRecipientId(event.target.value)} className="field-input">
+                    <option value="">Choose an admin</option>
+                    {hrRecipients.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                  </select>
+                </Field>
+              </div>
               <Field label="Out of Office type">
                 <select value={leaveType} onChange={(event) => setLeaveType(event.target.value)} className="field-input">
                   <option value="annual">Annual</option>
@@ -2105,13 +2177,23 @@ function ActionSheet({
                 <textarea rows={4} value={description} onChange={(event) => setDescription(event.target.value)} className="field-input" />
               </Field>
             </>
-          ) : null}
+          ) : (
+            <>
+              <Field label="Request type"><select value={operationalType} onChange={(event) => setOperationalType(event.target.value)} className="field-input"><option value="travel">Travel</option><option value="field_activity">Field activity</option><option value="logistics">Logistics</option><option value="procurement">Procurement</option></select></Field>
+              <Field label="Purpose and requirements"><textarea required minLength={3} maxLength={3000} rows={4} value={operationalPurpose} onChange={(event) => setOperationalPurpose(event.target.value)} className="field-input" /></Field>
+              <div className="grid gap-3 sm:grid-cols-2"><Field label="Start date"><input required type="date" value={operationalStart} onChange={(event) => setOperationalStart(event.target.value)} className="field-input" /></Field><Field label="End date"><input required type="date" min={operationalStart} value={operationalEnd} onChange={(event) => setOperationalEnd(event.target.value)} className="field-input" /></Field></div>
+              <Field label="Location"><input required maxLength={300} value={operationalLocation} onChange={(event) => setOperationalLocation(event.target.value)} className="field-input" /></Field>
+              <div className="grid gap-3 sm:grid-cols-[1fr_120px]"><Field label="Estimated budget"><input required type="number" min="0" step="0.01" value={operationalBudget} onChange={(event) => setOperationalBudget(event.target.value)} className="field-input" /></Field><Field label="Currency"><select value={operationalCurrency} onChange={(event) => setOperationalCurrency(event.target.value)} className="field-input"><option>KES</option><option>USD</option><option>TZS</option><option>UGX</option><option>RWF</option><option>ETB</option></select></Field></div>
+              <Field label="Budget breakdown / notes"><textarea maxLength={2000} rows={2} value={operationalBudgetNotes} onChange={(event) => setOperationalBudgetNotes(event.target.value)} className="field-input" /></Field>
+              <Field label="Related output (optional)"><select value={operationalOutputId} onChange={(event) => setOperationalOutputId(event.target.value)} className="field-input"><option value="">No linked output</option>{outputChoices.map((output) => <option key={output.id} value={output.id}>{output.name}</option>)}</select></Field>
+            </>
+          )}
         </div>
 
         {submitError ? <p role="alert" className="mt-3 text-sm text-dd-red">{submitError}</p> : null}
 
         <div className="mt-5 flex gap-2">
-          <button type="button" disabled={submitting || (sheet === "isr" && !ticketAssignee)} onClick={() => void submitRequest()} className="inline-flex flex-1 items-center justify-center gap-2 rounded-[8px] bg-[var(--teal)] px-3 py-2 text-sm font-medium text-white transition hover:bg-dd-red disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="button" disabled={submitting || (sheet === "isr" && !ticketAssignee) || (sheet === "leave" && (!managerRecipientId || !hrRecipientId)) || (sheet === "operational" && (!operationalBudget || !operationalStart || !operationalEnd || operationalEnd < operationalStart || !operationalLocation.trim()))} onClick={() => void submitRequest()} className="inline-flex flex-1 items-center justify-center gap-2 rounded-[8px] bg-[var(--teal)] px-3 py-2 text-sm font-medium text-white transition hover:bg-dd-red disabled:cursor-not-allowed disabled:opacity-50">
             <Check className="size-4" aria-hidden="true" />
             {submitting ? "Submitting…" : "Submit"}
           </button>
@@ -2186,19 +2268,6 @@ function ActionButton({ icon: Icon, label, onClick }: { icon: LucideIcon; label:
       <Icon className="size-4 text-dd-red" aria-hidden="true" />
       {label}
     </button>
-  );
-}
-
-function ActivityDot({ tone, text, time }: { tone: "teal" | "orange" | "slate"; text: string; time: string }) {
-  const dot = tone === "teal" ? "bg-emerald-600" : tone === "orange" ? "bg-dd-orange" : "bg-slate-400";
-  return (
-    <div className="flex gap-3">
-      <span className={`mt-1.5 size-2.5 shrink-0 rounded-full ${dot}`} />
-      <div>
-        <p className="text-sm leading-5">{text}</p>
-        <p className="mt-1 text-xs text-[var(--ink-soft)]">{time}</p>
-      </div>
-    </div>
   );
 }
 

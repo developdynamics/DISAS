@@ -70,3 +70,29 @@ export const activities = pgTable("activities", {
   dueDate: timestamp("due_date", { mode: "date" }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+export const monthlyOutputs = pgTable("monthly_outputs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerConsultantId: uuid("owner_consultant_id").notNull().references(() => consultants.id, { onDelete: "cascade" }),
+  year: integer("year").notNull(),
+  month: integer("month").notNull(),
+  domain: outputDomainEnum("domain").notNull(),
+  portfolioId: uuid("portfolio_id").references(() => portfolios.id, { onDelete: "set null" }),
+  clientProjectId: uuid("client_project_id").references(() => clientProjects.id, { onDelete: "set null" }),
+  internalFunctionId: uuid("internal_function_id").references(() => internalFunctions.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  status: outputStatusEnum("status").notNull().default("not_started"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => ({ ownerPeriodNameUnique: uniqueIndex("monthly_outputs_owner_period_name_unique").on(table.ownerConsultantId, table.year, table.month, table.name) }));
+
+export const monthlyOutputActivities = pgTable("monthly_output_activities", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  monthlyOutputId: uuid("monthly_output_id").notNull().references(() => monthlyOutputs.id, { onDelete: "cascade" }),
+  week: integer("week").notNull(),
+  name: text("name").notNull(),
+  status: outputStatusEnum("status").notNull().default("not_started"),
+  assignedConsultantId: uuid("assigned_consultant_id").references(() => consultants.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});

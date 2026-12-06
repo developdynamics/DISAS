@@ -498,7 +498,7 @@ function DependencySidePanel({
   return (
     <aside className="h-fit rounded-xl border border-neutral-200 bg-white p-5 xl:sticky xl:top-6">
       <div className="flex items-start gap-3">
-        <span className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-dd-red text-lg font-bold text-white">{focus.initials}</span>
+        <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-dd-red text-lg font-bold text-white">{focus.image ? <Image src={focus.image} alt="" width={56} height={56} unoptimized className="size-full object-cover" /> : focus.initials}</span>
         <div className="min-w-0">
           <h3 className="truncate text-lg font-semibold tracking-tight">{focus.name}</h3>
           <p className="mt-1 text-sm leading-5 text-neutral-500">

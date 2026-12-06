@@ -6,6 +6,7 @@ import { leaveRequests } from "@/db/schema";
 import { can } from "@/lib/permissions";
 import { getConsultantIdForUser, getRequestIdentity } from "@/lib/request-auth";
 import { isUuid } from "@/lib/http-validation";
+import { notifyConsultants } from "@/lib/notifications";
 
 const decisionSchema = z.object({
   action: z.literal("review").optional(),
@@ -62,6 +63,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       eq(leaveRequests.status, "adjustment_requested"),
     )).returning();
     if (!updated) return NextResponse.json({ error: "This request was already updated" }, { status: 409 });
+    await notifyConsultants({ recipientIds: [request.managerRecipientId], actorId: consultantId, kind: "leave_review", title: "Out of Office request resubmitted", body: "A consultant updated a request and sent it back for review.", href: "/dashboard/requests" });
     return NextResponse.json(updated);
   }
 
@@ -90,8 +92,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (stage === "manager" && request.status !== "pending_manager") {
     return NextResponse.json({ error: "This request is not awaiting manager review" }, { status: 409 });
   }
+  if (stage === "manager" && request.managerRecipientId !== approverId) {
+    return NextResponse.json({ error: "This request was sent to another manager" }, { status: 403 });
+  }
   if (stage === "hr" && request.status !== "pending_hr") {
     return NextResponse.json({ error: "This request is not awaiting HR review" }, { status: 409 });
+  }
+  if (stage === "hr" && request.hrRecipientId !== approverId) {
+    return NextResponse.json({ error: "This request was sent to another admin" }, { status: 403 });
   }
 
   const expectedStatus = stage === "manager" ? "pending_manager" : "pending_hr";
@@ -113,5 +121,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     .where(and(eq(leaveRequests.id, id), eq(leaveRequests.status, expectedStatus)))
     .returning();
   if (!updated) return NextResponse.json({ error: "This request was already reviewed" }, { status: 409 });
+  if (stage === "manager" && decision === "approve") {
+    await notifyConsultants({ recipientIds: [request.hrRecipientId], actorId: approverId, kind: "leave_review", title: "Out of Office request needs HR review", body: "A manager approved an Out of Office request for the next stage.", href: "/dashboard/requests" });
+  } else {
+    await notifyConsultants({ recipientIds: [request.consultantId], actorId: approverId, kind: "leave_update", title: "Out of Office request updated", body: decision === "request_adjustment" ? "Your manager requested a change to your request." : `Your request was ${decision === "approve" ? "approved" : "declined"}.`, href: "/consultants?view=dashboard" });
+  }
   return NextResponse.json(updated);
 }

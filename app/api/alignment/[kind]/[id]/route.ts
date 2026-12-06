@@ -11,6 +11,7 @@ const patchSchema = z.object({
   leadConsultantId: z.string().uuid().nullable().optional(),
   pillarId: z.string().uuid().optional(),
   clientId: z.string().uuid().optional(),
+  portfolioId: z.string().uuid().nullable().optional(),
 }).refine((value) => Object.values(value).some((item) => item !== undefined), "Provide a field to update.");
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ kind: string; id: string }> }) {
@@ -33,7 +34,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ ki
     const [row] = await db.update(clients).set({ name: parsed.data.name }).where(eq(clients.id, id)).returning();
     updated = row;
   } else if (kind === "client_project") {
-    const [row] = await db.update(clientProjects).set({ name: parsed.data.name, clientId: parsed.data.clientId, leadConsultantId: parsed.data.leadConsultantId }).where(eq(clientProjects.id, id)).returning();
+    const [row] = await db.update(clientProjects).set({ name: parsed.data.name, clientId: parsed.data.clientId, portfolioId: parsed.data.portfolioId, leadConsultantId: parsed.data.leadConsultantId }).where(eq(clientProjects.id, id)).returning();
     updated = row;
   } else if (kind === "internal_function") {
     const [row] = await db.update(internalFunctions).set({ name: parsed.data.name, leadConsultantId: parsed.data.leadConsultantId }).where(eq(internalFunctions.id, id)).returning();

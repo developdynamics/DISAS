@@ -6,6 +6,7 @@ import { operationalRequests } from "@/db/schema";
 import { can } from "@/lib/permissions";
 import { getConsultantIdForUser, getRequestIdentity } from "@/lib/request-auth";
 import { isUuid } from "@/lib/http-validation";
+import { consultantIdsForRole, notifyConsultants } from "@/lib/notifications";
 
 const decisionSchema = z.object({
   stage: z.enum(["lead", "finance"]),
@@ -61,5 +62,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     .where(and(eq(operationalRequests.id, id), eq(operationalRequests.status, expectedStatus)))
     .returning();
   if (!updated) return NextResponse.json({ error: "This request was already reviewed" }, { status: 409 });
+  if (stage === "lead" && decision === "approve") {
+    await notifyConsultants({ recipientIds: await consultantIdsForRole("admin"), actorId: approverId, kind: "operational_review", title: "Operational request needs finance review", body: request.purpose, href: "/dashboard/requests" });
+    await notifyConsultants({ recipientIds: [request.consultantId], actorId: approverId, kind: "operational_update", title: "Operational request advanced", body: "Your request passed lead review and is awaiting finance review.", href: "/consultants?view=dashboard" });
+  } else {
+    await notifyConsultants({ recipientIds: [request.consultantId], actorId: approverId, kind: "operational_update", title: "Operational request updated", body: decision === "decline" ? "Your operational request was declined." : "Your operational request was approved.", href: "/consultants?view=dashboard" });
+  }
   return NextResponse.json(updated);
 }
