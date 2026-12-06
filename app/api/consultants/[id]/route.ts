@@ -88,22 +88,28 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!current) return NextResponse.json({ error: "Consultant not found" }, { status: 404 });
   const { keyPortfolios, strongSeconds, jobTitle, organisationalAlignment, status, weeklyCapacityHours, bio, commercialAmbitionUsd } = parsed.data;
   const uniqueNames = (values: string[]) => [...new Map(values.map((value) => [value.toLocaleLowerCase(), value.trim()])).values()];
-  await db.transaction(async (tx) => {
-    const consultantFields = { jobTitle, organisationalAlignment, status, weeklyCapacityHours, bio, commercialAmbitionUsd };
-    if (Object.values(consultantFields).some((field) => field !== undefined)) {
-      await tx.update(consultants).set({ ...consultantFields, updatedAt: new Date() }).where(eq(consultants.id, id));
+  const consultantFields = { jobTitle, organisationalAlignment, status, weeklyCapacityHours, bio, commercialAmbitionUsd };
+  if (Object.values(consultantFields).some((field) => field !== undefined)) {
+    await db.update(consultants).set({ ...consultantFields, updatedAt: new Date() }).where(eq(consultants.id, id));
+  }
+  if (keyPortfolios !== undefined) {
+    const rows = uniqueNames(keyPortfolios);
+    const deleteRows = db.delete(consultantKeyPortfolios).where(eq(consultantKeyPortfolios.consultantId, id));
+    if (rows.length) {
+      await db.batch([deleteRows, db.insert(consultantKeyPortfolios).values(rows.map((name, sortOrder) => ({ consultantId: id, name, sortOrder })))]);
+    } else {
+      await deleteRows;
     }
-    if (keyPortfolios !== undefined) {
-      await tx.delete(consultantKeyPortfolios).where(eq(consultantKeyPortfolios.consultantId, id));
-      const rows = uniqueNames(keyPortfolios);
-      if (rows.length) await tx.insert(consultantKeyPortfolios).values(rows.map((name, sortOrder) => ({ consultantId: id, name, sortOrder })));
+  }
+  if (strongSeconds !== undefined) {
+    const rows = uniqueNames(strongSeconds);
+    const deleteRows = db.delete(consultantStrongSeconds).where(eq(consultantStrongSeconds.consultantId, id));
+    if (rows.length) {
+      await db.batch([deleteRows, db.insert(consultantStrongSeconds).values(rows.map((name, sortOrder) => ({ consultantId: id, name, sortOrder })))]);
+    } else {
+      await deleteRows;
     }
-    if (strongSeconds !== undefined) {
-      await tx.delete(consultantStrongSeconds).where(eq(consultantStrongSeconds.consultantId, id));
-      const rows = uniqueNames(strongSeconds);
-      if (rows.length) await tx.insert(consultantStrongSeconds).values(rows.map((name, sortOrder) => ({ consultantId: id, name, sortOrder })));
-    }
-  });
+  }
 
   return NextResponse.json(await loadConsultant(id));
 }

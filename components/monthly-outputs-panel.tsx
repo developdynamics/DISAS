@@ -43,7 +43,7 @@ function toError(result: any, fallback: string) {
   return result?.error || fallback;
 }
 
-export function MonthlyOutputsPanel({ consultantId }: { consultantId: string }) {
+export function MonthlyOutputsPanel({ consultantId, onOutputsChanged }: { consultantId: string; onOutputsChanged?: () => Promise<void> }) {
   const [alignment, setAlignment] = useState<Alignment | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [items, setItems] = useState<MonthlyOutput[]>([]);
@@ -141,6 +141,7 @@ export function MonthlyOutputsPanel({ consultantId }: { consultantId: string }) 
       if (!response.ok) throw new Error(toError(result, "The monthly deliverable could not be saved."));
       setForm(null);
       await load(period.year, period.month);
+      await onOutputsChanged?.();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "The monthly deliverable could not be saved."); }
     finally { setSaving(false); }
   }
@@ -151,6 +152,7 @@ export function MonthlyOutputsPanel({ consultantId }: { consultantId: string }) 
     const result = await response.json().catch(() => ({}));
     if (!response.ok) { setError(toError(result, "The deliverable could not be deleted.")); return; }
     await load(period.year, period.month);
+    await onOutputsChanged?.();
   }
 
   async function saveActivity(event: FormEvent<HTMLFormElement>) {
@@ -164,6 +166,7 @@ export function MonthlyOutputsPanel({ consultantId }: { consultantId: string }) 
       if (!response.ok) throw new Error(toError(result, "The activity could not be saved."));
       setActivityDraft(null);
       await load(period.year, period.month);
+      await onOutputsChanged?.();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "The activity could not be saved."); }
     finally { setSaving(false); }
   }
@@ -173,6 +176,7 @@ export function MonthlyOutputsPanel({ consultantId }: { consultantId: string }) 
     const result = await response.json().catch(() => ({}));
     if (!response.ok) { setError(toError(result, "The activity could not be updated.")); return; }
     await load(period.year, period.month);
+    await onOutputsChanged?.();
   }
 
   async function deleteActivity(item: MonthlyOutput, activity: Activity) {
@@ -180,6 +184,7 @@ export function MonthlyOutputsPanel({ consultantId }: { consultantId: string }) 
     const result = await response.json().catch(() => ({}));
     if (!response.ok) { setError(toError(result, "The activity could not be deleted.")); return; }
     await load(period.year, period.month);
+    await onOutputsChanged?.();
   }
 
   return (

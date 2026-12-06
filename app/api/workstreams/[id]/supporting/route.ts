@@ -44,17 +44,23 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   }
 
   const rows = consultantIds.map((supportingConsultantId) => ({ outputId: id, consultantId: supportingConsultantId }));
-  await db.transaction(async (tx) => {
-    await tx.delete(outputSupportingStaff).where(eq(outputSupportingStaff.outputId, id));
-    if (rows.length) await tx.insert(outputSupportingStaff).values(rows);
-    await tx.delete(consultantDependencies).where(and(eq(consultantDependencies.outputId, id), like(consultantDependencies.detail, "Supports output: %")));
-    if (consultantIds.length) await tx.insert(consultantDependencies).values(consultantIds.map((providerConsultantId) => ({
+  const deleteOutputSupport = db.delete(outputSupportingStaff).where(eq(outputSupportingStaff.outputId, id));
+  const deleteDependencies = db.delete(consultantDependencies).where(and(eq(consultantDependencies.outputId, id), like(consultantDependencies.detail, "Supports output: %")));
+  if (consultantIds.length) {
+    await db.batch([
+      deleteOutputSupport,
+      db.insert(outputSupportingStaff).values(rows),
+      deleteDependencies,
+      db.insert(consultantDependencies).values(consultantIds.map((providerConsultantId) => ({
       providerConsultantId,
       dependentConsultantId: output.ownerConsultantId,
       outputId: id,
       detail: `Supports output: ${output.name}`,
       risk: "medium" as const,
-    })));
-  });
+      }))),
+    ]);
+  } else {
+    await db.batch([deleteOutputSupport, deleteDependencies]);
+  }
   return NextResponse.json(rows);
 }

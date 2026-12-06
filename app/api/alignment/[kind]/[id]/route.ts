@@ -77,11 +77,15 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     if (defaultProject && await db.query.outputs.findFirst({ where: eq(outputs.clientProjectId, defaultProject.id) })) {
       return NextResponse.json({ error: "This client is used by existing outputs. Reassign those outputs first." }, { status: 409 });
     }
-    const deleted = await db.transaction(async (tx) => {
-      if (defaultProject) await tx.delete(clientProjects).where(eq(clientProjects.id, defaultProject.id));
-      return tx.delete(clients).where(eq(clients.id, id)).returning({ id: clients.id });
-    });
-    return deleted[0] ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "Client not found" }, { status: 404 });
+    if (defaultProject) {
+      const [, deleted] = await db.batch([
+        db.delete(clientProjects).where(eq(clientProjects.id, defaultProject.id)),
+        db.delete(clients).where(eq(clients.id, id)).returning({ id: clients.id }),
+      ]);
+      return deleted[0] ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "Client not found" }, { status: 404 });
+    }
+    const [deleted] = await db.delete(clients).where(eq(clients.id, id)).returning({ id: clients.id });
+    return deleted ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "Client not found" }, { status: 404 });
   }
 
   if (kind === "client_project") {

@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
@@ -62,11 +63,18 @@ export async function POST(req: NextRequest) {
     if (value.portfolioId && !await db.query.portfolios.findFirst({ columns: { id: true }, where: eq(portfolios.id, value.portfolioId) })) {
       return NextResponse.json({ error: "The selected strategic home was not found. Refresh and try again." }, { status: 400 });
     }
-    const created = await db.transaction(async (tx) => {
-      const clientId = value.clientId ?? (await tx.insert(clients).values({ name: value.newClientName! }).returning({ id: clients.id }))[0].id;
-      const [project] = await tx.insert(clientProjects).values({ name: value.name, clientId, portfolioId: value.portfolioId ?? null, leadConsultantId: value.leadConsultantId }).returning();
-      return { ...project, newClient: Boolean(value.newClientName) };
-    });
+    let created;
+    if (value.newClientName) {
+      const clientId = randomUUID();
+      const [, projectRows] = await db.batch([
+        db.insert(clients).values({ id: clientId, name: value.newClientName }),
+        db.insert(clientProjects).values({ name: value.name, clientId, portfolioId: value.portfolioId, leadConsultantId: value.leadConsultantId }).returning(),
+      ]);
+      created = { ...projectRows[0], newClient: true };
+    } else {
+      const [project] = await db.insert(clientProjects).values({ name: value.name, clientId: value.clientId!, portfolioId: value.portfolioId, leadConsultantId: value.leadConsultantId }).returning();
+      created = { ...project, newClient: false };
+    }
     return NextResponse.json(created, { status: 201 });
   }
   const [created] = await db.insert(internalFunctions).values({ name: value.name, leadConsultantId: value.leadConsultantId }).returning();

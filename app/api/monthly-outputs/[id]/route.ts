@@ -57,8 +57,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (found.length !== supporters.length) return NextResponse.json({ error: "A selected supporting person was not found." }, { status: 400 });
   }
 
-  const [updated] = await db.transaction(async (tx) => {
-    const row = await tx.update(monthlyOutputs).set({
+  const updateQuery = db.update(monthlyOutputs).set({
       ...(data.name === undefined ? {} : { name: data.name }),
       ...(data.status === undefined ? {} : { status: data.status }),
       ...(alignmentChanged ? {
@@ -69,18 +68,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       } : {}),
       updatedAt: new Date(),
     }).where(and(eq(monthlyOutputs.id, id), eq(monthlyOutputs.ownerConsultantId, consultantId))).returning();
-    if (data.supportingConsultantIds !== undefined) {
-      await tx.delete(consultantDependencies).where(and(eq(consultantDependencies.monthlyOutputId, id), isNull(consultantDependencies.monthlyOutputActivityId)));
-      if (supporters?.length) await tx.insert(consultantDependencies).values(supporters.map((providerConsultantId) => ({
-        providerConsultantId,
-        dependentConsultantId: consultantId,
-        monthlyOutputId: id,
-        detail: `Supporting monthly deliverable: ${row[0].name}`,
-        risk: "medium" as const,
-      })));
-    }
-    return row;
-  });
+  let updated;
+  if (data.supportingConsultantIds !== undefined) {
+    const deleteSupport = db.delete(consultantDependencies).where(and(eq(consultantDependencies.monthlyOutputId, id), isNull(consultantDependencies.monthlyOutputActivityId)));
+    const batchResult = supporters?.length
+      ? await db.batch([
+          updateQuery,
+          deleteSupport,
+          db.insert(consultantDependencies).values(supporters.map((providerConsultantId) => ({
+            providerConsultantId,
+            dependentConsultantId: consultantId,
+            monthlyOutputId: id,
+            detail: `Supporting monthly deliverable: ${data.name ?? current.name}`,
+            risk: "medium" as const,
+          }))),
+        ])
+      : await db.batch([updateQuery, deleteSupport]);
+    updated = batchResult[0][0];
+  } else {
+    [updated] = await updateQuery;
+  }
   return NextResponse.json(updated);
 }
 

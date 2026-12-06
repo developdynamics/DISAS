@@ -42,27 +42,34 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const people = await db.select({ id: consultants.id }).from(consultants).where(inArray(consultants.id, peopleIds));
     if (people.length !== new Set(peopleIds).size) return NextResponse.json({ error: "A selected person was not found." }, { status: 400 });
   }
-  const [updated] = await db.transaction(async (tx) => {
-    const row = await tx.update(monthlyOutputActivities).set({
+  const updateQuery = db.update(monthlyOutputActivities).set({
       ...(parsed.data.week === undefined ? {} : { week: parsed.data.week }),
       ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
       ...(parsed.data.status === undefined ? {} : { status: parsed.data.status }),
       ...(parsed.data.assignedConsultantId === undefined ? {} : { assignedConsultantId: parsed.data.assignedConsultantId }),
       updatedAt: new Date(),
     }).where(and(eq(monthlyOutputActivities.id, activityId), eq(monthlyOutputActivities.monthlyOutputId, id))).returning();
-    if (parsed.data.supportingConsultantIds !== undefined) {
-      await tx.delete(consultantDependencies).where(eq(consultantDependencies.monthlyOutputActivityId, activityId));
-      if (supporterIds?.length) await tx.insert(consultantDependencies).values(supporterIds.map((providerConsultantId) => ({
-        providerConsultantId,
-        dependentConsultantId: parsed.data.assignedConsultantId ?? current.assignedConsultantId ?? consultantId,
-        monthlyOutputId: id,
-        monthlyOutputActivityId: activityId,
-        detail: `Supporting activity: ${parsed.data.name ?? current.name}`,
-        risk: "medium" as const,
-      })));
-    }
-    return row;
-  });
+  let updated;
+  if (parsed.data.supportingConsultantIds !== undefined) {
+    const deleteSupport = db.delete(consultantDependencies).where(eq(consultantDependencies.monthlyOutputActivityId, activityId));
+    const batchResult = supporterIds?.length
+      ? await db.batch([
+          updateQuery,
+          deleteSupport,
+          db.insert(consultantDependencies).values(supporterIds.map((providerConsultantId) => ({
+            providerConsultantId,
+            dependentConsultantId: parsed.data.assignedConsultantId ?? current.assignedConsultantId ?? consultantId,
+            monthlyOutputId: id,
+            monthlyOutputActivityId: activityId,
+            detail: `Supporting activity: ${parsed.data.name ?? current.name}`,
+            risk: "medium" as const,
+          }))),
+        ])
+      : await db.batch([updateQuery, deleteSupport]);
+    updated = batchResult[0][0];
+  } else {
+    [updated] = await updateQuery;
+  }
   return NextResponse.json(updated);
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, KeyboardEvent } from "react";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
@@ -60,10 +60,12 @@ type Activity = {
   id: string;
   name: string;
   done: boolean;
+  week?: number;
 };
 
 type Output = {
   id: string;
+  source: "workstream" | "monthly";
   ownerConsultantId: string;
   name: string;
   domain: OutputDomain;
@@ -194,6 +196,11 @@ function outputProgress(output: Output) {
   };
 }
 
+function currentEastAfricaWeek() {
+  const day = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Nairobi", day: "2-digit" }).format(new Date()));
+  return Math.min(4, Math.ceil(day / 7));
+}
+
 function statusClass(status: PersonStatus | OutputStatus) {
   if (status === "Active" || status === "On track" || status === "Completed") {
     return "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300";
@@ -294,6 +301,7 @@ function outputFromApi(output: any): Output {
   const deadline = output.deadline ? new Date(output.deadline).toLocaleDateString("en", { month: "short", day: "numeric" }) : "Not set";
   return {
     id: output.id,
+    source: "workstream",
     ownerConsultantId: output.ownerConsultantId,
     name: output.name,
     domain,
@@ -308,6 +316,51 @@ function outputFromApi(output: any): Output {
     supportingConsultantIds: output.supportingConsultantIds ?? [],
     activities: (output.activities ?? []).map((activity: any) => ({ id: activity.id, name: activity.name, done: activity.status === "completed" })),
   };
+}
+
+function monthlyOutputFromApi(output: any): Output {
+  const status: OutputStatus = output.status === "completed" ? "Completed"
+    : output.status === "delayed" ? "Delayed"
+      : output.status === "in_progress" ? "In progress"
+        : output.status === "cancelled" ? "Cancelled" : "Not started";
+  const month = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(output.year, output.month - 1, 1)));
+  return {
+    id: output.id,
+    source: "monthly",
+    ownerConsultantId: output.ownerConsultantId,
+    name: output.name,
+    domain: output.domain === "client" ? "Client" : output.domain === "internal_ops" ? "Internal Ops" : "Pillar",
+    domainKey: output.domain,
+    alignmentId: output.portfolioId ?? output.clientProjectId ?? output.internalFunctionId ?? null,
+    status,
+    statusKey: output.status,
+    deadline: `${month} ${output.year}`,
+    deadlineValue: "",
+    score: 0,
+    timeRequirementHours: 0,
+    supportingConsultantIds: output.supportingConsultantIds ?? [],
+    activities: (output.activities ?? []).map((activity: any) => ({
+      id: activity.id,
+      name: activity.name,
+      done: activity.status === "completed",
+      week: activity.week,
+    })),
+  };
+}
+
+async function loadWorkspaceOutputs(): Promise<Output[]> {
+  const [workstreamsResponse, monthlyResponse] = await Promise.all([
+    fetch("/api/workstreams", { cache: "no-store" }),
+    fetch("/api/monthly-outputs", { cache: "no-store" }),
+  ]);
+  const [workstreams, monthly] = await Promise.all([
+    workstreamsResponse.ok ? workstreamsResponse.json() : Promise.resolve([]),
+    monthlyResponse.ok ? monthlyResponse.json() : Promise.resolve({ items: [] }),
+  ]);
+  return [
+    ...(Array.isArray(workstreams) ? workstreams.map(outputFromApi) : []),
+    ...(Array.isArray(monthly.items) ? monthly.items.map(monthlyOutputFromApi) : []),
+  ];
 }
 
 export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }: { initialView?: WorkspaceView; isAdmin?: boolean } = {}) {
@@ -342,6 +395,14 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
   const sheetTrigger = useRef<HTMLButtonElement | null>(null);
   const savedProfileSignature = useRef("");
 
+  const refreshOutputs = useCallback(async () => {
+    try {
+      setOutputs(await loadWorkspaceOutputs());
+    } catch {
+      showToast("Your outputs could not be refreshed");
+    }
+  }, []);
+
   const totalActivities = useMemo(() => outputs.reduce((total, output) => total + output.activities.length, 0), [outputs]);
   const doneActivities = useMemo(
     () => outputs.reduce((total, output) => total + output.activities.filter((activity) => activity.done).length, 0),
@@ -352,9 +413,9 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
     let cancelled = false;
     async function loadWorkspace() {
       try {
-        const [profileResponse, outputsResponse, balancesResponse, leaveRequestsResponse] = await Promise.all([
+        const [profileResponse, workspaceOutputs, balancesResponse, leaveRequestsResponse] = await Promise.all([
           fetch("/api/consultants/me", { cache: "no-store" }),
-          fetch("/api/workstreams", { cache: "no-store" }),
+          loadWorkspaceOutputs(),
           fetch("/api/leave/balances", { cache: "no-store" }),
           fetch("/api/leave", { cache: "no-store" }),
         ]);
@@ -371,10 +432,7 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
           capacity: String(nextPerson.capacity),
           bio: nextPerson.bio,
         });
-        if (outputsResponse.ok) {
-          const rows = await outputsResponse.json();
-          if (!cancelled) setOutputs(rows.map(outputFromApi));
-        }
+        if (!cancelled) setOutputs(workspaceOutputs);
         if (balancesResponse.ok) {
           const rows = await balancesResponse.json();
           if (!cancelled) setLeaveBalances(rows);
@@ -633,8 +691,11 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
   async function toggleActivity(outputId: string, activityId: string) {
     const output = outputs.find((item) => item.id === outputId);
     const activity = output?.activities.find((item) => item.id === activityId);
-    if (!activity) return;
-    const response = await fetch(`/api/workstreams/${outputId}/activities/${activityId}`, {
+    if (!output || !activity) return;
+    const path = output.source === "monthly"
+      ? `/api/monthly-outputs/${outputId}/activities/${activityId}`
+      : `/api/workstreams/${outputId}/activities/${activityId}`;
+    const response = await fetch(path, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: activity.done ? "in_progress" : "completed" }),
@@ -738,6 +799,7 @@ export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }
           handlePhotoChange={handlePhotoChange}
           removePhoto={removePhoto}
           profileSaving={profileSaving}
+          onOutputsChanged={refreshOutputs}
         />
       )}
 
@@ -871,7 +933,7 @@ function DashboardView({
   const workloadScore = outputs.reduce((total, output) => total + output.score, 0);
   const loadLabel = workloadScore <= 8 ? "Low load" : workloadScore <= 20 ? "Balanced" : workloadScore <= 32 ? "High load" : "Overwhelmed";
   const annualLeave = leaveBalances.find((balance) => balance.leaveType === "annual" && balance.year === new Date().getFullYear());
-  const upcomingOutputs = outputs.filter((output) => output.deadline !== "Not set" && output.status !== "Completed").slice(0, 4);
+  const upcomingOutputs = outputs.filter((output) => output.source === "workstream" && output.deadline !== "Not set" && output.status !== "Completed").slice(0, 4);
 
   return (
     <div className="mx-auto max-w-[1180px] space-y-5 px-4 pb-20 pt-6 sm:px-6">
@@ -970,15 +1032,21 @@ function OutputsAccordion({
   toggleOutput: (outputId: string) => void;
   toggleActivity: (outputId: string, activityId: string) => void;
 }) {
+  const [selectedWeek, setSelectedWeek] = useState<Record<string, number>>({});
+
   return (
     <section>
       <div className="mb-3">
-        <h2 className="text-lg font-semibold">Outputs assigned</h2>
-        <p className="text-sm text-[var(--ink-soft)]">Click to see activities</p>
+        <h2 className="text-lg font-semibold">Outputs and weekly plan</h2>
+        <p className="text-sm text-[var(--ink-soft)]">Monthly deliverables and activities sync from your profile. Google Calendar events and Meet links can use this weekly view once connected.</p>
       </div>
       <div className="space-y-2.5">
         {outputs.map((output) => {
           const isOpen = openOutputs.includes(output.id);
+          const week = selectedWeek[output.id] ?? currentEastAfricaWeek();
+          const visibleActivities = output.source === "monthly"
+            ? output.activities.filter((activity) => activity.week === week)
+            : output.activities;
           const progress = outputProgress(output);
           return (
             <article key={output.id} className="overflow-hidden rounded-[10px] border border-[var(--rule)] bg-[var(--panel)] shadow-[var(--shadow)]">
@@ -1012,8 +1080,11 @@ function OutputsAccordion({
               </button>
               {isOpen ? (
                 <div className="border-t border-[var(--rule)] bg-[var(--panel-2)] px-4 pb-4 pt-3 md:pl-12">
+                  {output.source === "monthly" ? <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label={`Weeks for ${output.name}`}>
+                    {[1, 2, 3, 4].map((weekNumber) => <button key={weekNumber} type="button" role="tab" aria-selected={week === weekNumber} onClick={() => setSelectedWeek((current) => ({ ...current, [output.id]: weekNumber }))} className={`rounded-md px-3 py-1.5 text-xs font-medium ${week === weekNumber ? "bg-dd-black text-white" : "border border-[var(--rule)] bg-[var(--panel)] text-[var(--ink-soft)]"}`}>Week {weekNumber}</button>)}
+                  </div> : null}
                   <div className="space-y-2 rounded-[8px] border border-[var(--rule)] bg-[var(--panel)] p-3">
-                    {output.activities.map((activity) => (
+                    {visibleActivities.map((activity) => (
                       <label key={activity.id} className="flex cursor-pointer items-center gap-3 text-sm">
                         <input
                           type="checkbox"
@@ -1024,6 +1095,7 @@ function OutputsAccordion({
                         <span className={activity.done ? "text-[var(--ink-faint)] line-through" : "text-[var(--ink)]"}>{activity.name}</span>
                       </label>
                     ))}
+                    {!visibleActivities.length ? <p className="text-sm text-[var(--ink-soft)]">No activities have been added{output.source === "monthly" ? ` for Week ${week}` : ""} yet. Add them in Profile → Outputs.</p> : null}
                   </div>
                 </div>
               ) : null}
@@ -1213,6 +1285,7 @@ function ProfileView({
   handlePhotoChange,
   removePhoto,
   profileSaving,
+  onOutputsChanged,
 }: {
   person: Person;
   editing: boolean;
@@ -1238,6 +1311,7 @@ function ProfileView({
   handlePhotoChange: (event: ChangeEvent<HTMLInputElement>) => void;
   removePhoto: () => void;
   profileSaving: boolean;
+  onOutputsChanged: () => Promise<void>;
 }) {
   const photoInputRef = useRef<HTMLInputElement>(null);
 
@@ -1445,7 +1519,7 @@ function ProfileView({
                 removeSkill={removeSkill}
               />
             ) : tab === "outputs" ? (
-              person.id ? <MonthlyOutputsPanel consultantId={person.id} /> : <p className="text-sm text-neutral-500">Your consultant profile is still loading.</p>
+              person.id ? <MonthlyOutputsPanel consultantId={person.id} onOutputsChanged={onOutputsChanged} /> : <p className="text-sm text-neutral-500">Your consultant profile is still loading.</p>
             ) : (
               <RoleHistory person={person} />
             )}

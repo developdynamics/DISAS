@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
@@ -48,22 +49,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const people = await db.select({ id: consultants.id }).from(consultants).where(inArray(consultants.id, peopleIds));
     if (people.length !== new Set(peopleIds).size) return NextResponse.json({ error: "A selected person was not found." }, { status: 400 });
   }
-  const created = await db.transaction(async (tx) => {
-    const [activity] = await tx.insert(monthlyOutputActivities).values({
-      monthlyOutputId: id,
-      week: parsed.data.week,
-      name: parsed.data.name,
-      assignedConsultantId: parsed.data.assignedConsultantId ?? null,
-    }).returning();
-    if (supportIds.length) await tx.insert(consultantDependencies).values(supportIds.map((providerConsultantId) => ({
-      providerConsultantId,
-      dependentConsultantId: activity.assignedConsultantId ?? consultantId,
-      monthlyOutputId: id,
-      monthlyOutputActivityId: activity.id,
-      detail: `Supporting activity: ${activity.name}`,
-      risk: "medium" as const,
-    })));
-    return activity;
-  });
+  const activityId = randomUUID();
+  const activityInsert = db.insert(monthlyOutputActivities).values({
+    id: activityId,
+    monthlyOutputId: id,
+    week: parsed.data.week,
+    name: parsed.data.name,
+    assignedConsultantId: parsed.data.assignedConsultantId ?? null,
+  }).returning();
+  const result = supportIds.length
+    ? await db.batch([
+        activityInsert,
+        db.insert(consultantDependencies).values(supportIds.map((providerConsultantId) => ({
+          providerConsultantId,
+          dependentConsultantId: parsed.data.assignedConsultantId ?? consultantId,
+          monthlyOutputId: id,
+          monthlyOutputActivityId: activityId,
+          detail: `Supporting activity: ${parsed.data.name}`,
+          risk: "medium" as const,
+        }))),
+      ])
+    : await db.batch([activityInsert]);
+  const created = result[0][0];
   return NextResponse.json(created, { status: 201 });
 }

@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
@@ -112,26 +113,31 @@ export async function POST(req: NextRequest) {
     if (found.length !== supportingIds.length) return NextResponse.json({ error: "A selected supporting person was not found." }, { status: 400 });
   }
 
-  const created = await db.transaction(async (tx) => {
-    const [row] = await tx.insert(monthlyOutputs).values({
-      ownerConsultantId,
-      year: value.year,
-      month: value.month,
-      domain: value.domain,
-      portfolioId: value.domain === "pillar" ? value.portfolioId ?? null : null,
-      clientProjectId: value.domain === "client" ? value.clientProjectId ?? null : null,
-      internalFunctionId: value.domain === "internal_ops" ? value.internalFunctionId ?? null : null,
-      name: value.name,
-      status: value.status,
-    }).returning();
-    if (supportingIds.length) await tx.insert(consultantDependencies).values(supportingIds.map((providerConsultantId) => ({
-      providerConsultantId,
-      dependentConsultantId: ownerConsultantId,
-      monthlyOutputId: row.id,
-      detail: `Supporting monthly deliverable: ${row.name}`,
-      risk: "medium" as const,
-    })));
-    return row;
-  });
+  const outputId = randomUUID();
+  const outputInsert = db.insert(monthlyOutputs).values({
+    id: outputId,
+    ownerConsultantId,
+    year: value.year,
+    month: value.month,
+    domain: value.domain,
+    portfolioId: value.domain === "pillar" ? value.portfolioId ?? null : null,
+    clientProjectId: value.domain === "client" ? value.clientProjectId ?? null : null,
+    internalFunctionId: value.domain === "internal_ops" ? value.internalFunctionId ?? null : null,
+    name: value.name,
+    status: value.status,
+  }).returning();
+  const result = supportingIds.length
+    ? await db.batch([
+        outputInsert,
+        db.insert(consultantDependencies).values(supportingIds.map((providerConsultantId) => ({
+          providerConsultantId,
+          dependentConsultantId: ownerConsultantId,
+          monthlyOutputId: outputId,
+          detail: `Supporting monthly deliverable: ${value.name}`,
+          risk: "medium" as const,
+        }))),
+      ])
+    : await db.batch([outputInsert]);
+  const created = result[0][0];
   return NextResponse.json(created, { status: 201 });
 }
