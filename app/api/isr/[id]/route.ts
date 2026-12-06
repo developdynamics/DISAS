@@ -8,9 +8,7 @@ import { isUuid } from "@/lib/http-validation";
 import { notifyConsultants } from "@/lib/notifications";
 
 const updateSchema = z.object({
-  status: z.enum(["in_progress", "resolved", "closed"]).optional(),
-}).refine((value) => value.status !== undefined, {
-  message: "Provide a status to update.",
+  status: z.enum(["in_progress", "resolved", "closed"]),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
