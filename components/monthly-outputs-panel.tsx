@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { CalendarClock, Check, ChevronUp, Plus, Trash2, X } from "lucide-react";
+import { GoogleCalendarConnection } from "@/components/google-calendar-connection";
+import { GoogleCalendarWeek } from "@/components/google-calendar-week";
 
 type Domain = "pillar" | "client" | "internal_ops";
 type Status = "not_started" | "in_progress" | "completed" | "delayed" | "cancelled";
@@ -52,6 +54,7 @@ export function MonthlyOutputsPanel({ consultantId, onOutputsChanged }: { consul
   const [canEdit, setCanEdit] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
   const [activeWeek, setActiveWeek] = useState<Record<string, number>>({});
+  const [openWeeklyOutputs, setOpenWeeklyOutputs] = useState<string[]>([]);
   const [activityDraft, setActivityDraft] = useState<{ outputId: string; activityId?: string; week: number; name: string; assignedConsultantId: string; supportingConsultantIds: string[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -194,7 +197,8 @@ export function MonthlyOutputsPanel({ consultantId, onOutputsChanged }: { consul
           <div className="flex items-center gap-2"><CalendarClock className="size-5 text-dd-red" aria-hidden="true" /><h2 className="text-lg font-semibold">Monthly deliverables</h2></div>
           <p className="mt-1 text-sm text-neutral-500">Set this month’s deliverables, then open one to fill in its weekly outputs and activities.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <GoogleCalendarConnection />
           {view === "month" ? <button type="button" onClick={startHistory} className="rounded-md border border-neutral-300 px-3 py-2 text-sm font-medium">History</button> : <button type="button" onClick={() => { setView("month"); const current = eatPeriod(); selectPeriod(current.year, current.month); }} className="rounded-md border border-neutral-300 px-3 py-2 text-sm font-medium">Current month</button>}
           {view === "month" && canEdit ? <button type="button" onClick={startNew} className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white"><Plus className="size-4" aria-hidden="true" /> Add monthly output</button> : null}
         </div>
@@ -227,13 +231,14 @@ export function MonthlyOutputsPanel({ consultantId, onOutputsChanged }: { consul
             <div><h3 className="font-semibold">{item.name}</h3><p className="mt-1 text-xs text-neutral-500">{alignmentName ?? item.domain.replaceAll("_", " ")} · {statusOptions.find((option) => option.value === item.status)?.label}</p></div>
             {view === "month" && canEdit ? <div className="flex gap-3"><button type="button" onClick={() => startEdit(item)} className="text-sm font-medium text-dd-red hover:underline">Edit</button><button type="button" onClick={() => void deleteOutput(item)} aria-label={`Delete ${item.name}`} className="text-neutral-500 hover:text-red-700"><Trash2 className="size-4" /></button></div> : null}
           </header>
-          <details className="border-t border-neutral-200 bg-neutral-50">
+          <details className="border-t border-neutral-200 bg-neutral-50" onToggle={(event) => setOpenWeeklyOutputs((current) => event.currentTarget.open ? [...new Set([...current, item.id])] : current.filter((id) => id !== item.id))}>
             <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-neutral-700">Open weekly outputs · Weeks 1–4</summary>
             <div className="px-4 pb-4">
             <div className="flex flex-wrap gap-2" role="tablist" aria-label={`Weeks for ${item.name}`}>{[1, 2, 3, 4].map((number) => <button key={number} type="button" role="tab" aria-selected={week === number} onClick={() => setActiveWeek((current) => ({ ...current, [item.id]: number }))} className={`rounded-md px-3 py-1.5 text-sm font-medium ${week === number ? "bg-neutral-900 text-white" : "border border-neutral-300 bg-white"}`}>Week {number}</button>)}</div>
             <div className="mt-3 rounded-md bg-white p-3"><p className="text-sm font-semibold">{item.name} · Week {week}</p>
               {activities.length ? <ul className="mt-2 space-y-2">{activities.map((activity) => <li key={activity.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-200 p-2"><span className="min-w-[180px] flex-1 text-sm">{activity.name}{activity.assignedConsultantId ? <span className="ml-2 text-xs text-neutral-500">· {people.find((person) => person.id === activity.assignedConsultantId)?.name ?? "Assigned"}</span> : null}{activity.supportingConsultantIds.length ? <span className="ml-2 text-xs text-neutral-500">· support: {activity.supportingConsultantIds.map((id) => people.find((person) => person.id === id)?.name ?? "Consultant").join(", ")}</span> : null}</span>{view === "month" && canEdit ? <span className="flex items-center gap-2"><select aria-label={`Status for ${activity.name}`} value={activity.status} onChange={(event) => void updateActivity(item, activity, { status: event.target.value })} className="rounded border border-neutral-300 bg-white px-2 py-1 text-xs">{statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><button type="button" onClick={() => { setActiveWeek((current) => ({ ...current, [item.id]: activity.week })); setActivityDraft({ outputId: item.id, activityId: activity.id, week: activity.week, name: activity.name, assignedConsultantId: activity.assignedConsultantId ?? "", supportingConsultantIds: activity.supportingConsultantIds }); }} aria-label={`Edit activity ${activity.name}`} className="text-xs font-medium text-dd-red">Edit</button><button type="button" onClick={() => void deleteActivity(item, activity)} aria-label={`Delete activity ${activity.name}`} className="text-neutral-500 hover:text-red-700"><Trash2 className="size-3.5" /></button></span> : <span className="text-xs text-neutral-500">{statusOptions.find((option) => option.value === activity.status)?.label}</span>}</li>)}</ul> : <p className="mt-2 text-sm text-neutral-500">No activities added for this week yet.</p>}
               {view === "month" && canEdit ? <button type="button" onClick={() => setActivityDraft({ outputId: item.id, week, name: "", assignedConsultantId: "", supportingConsultantIds: [] })} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-dd-red"><Plus className="size-4" />Add activity</button> : null}
+              {openWeeklyOutputs.includes(item.id) ? <GoogleCalendarWeek year={item.year} month={item.month} week={week} /> : null}
               {activityDraft?.outputId === item.id ? <form onSubmit={(event) => void saveActivity(event)} className="mt-3 grid gap-2 rounded-md border border-neutral-200 p-3 sm:grid-cols-2">
                 <label className="text-xs font-medium sm:col-span-2">Activity<input required minLength={2} maxLength={300} value={activityDraft.name} onChange={(event) => setActivityDraft({ ...activityDraft, name: event.target.value })} className="mt-1 w-full rounded border border-neutral-300 px-3 py-2 text-sm" /></label>
                 <label className="text-xs font-medium">Responsible person<select value={activityDraft.assignedConsultantId} onChange={(event) => setActivityDraft({ ...activityDraft, assignedConsultantId: event.target.value })} className="mt-1 w-full rounded border border-neutral-300 bg-white px-3 py-2 text-sm"><option value="">Me</option>{people.filter((person) => person.id !== consultantId).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>

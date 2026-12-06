@@ -24,6 +24,8 @@ import {
 import { BrandLogo } from "@/components/brand-logo";
 import { MonthlyOutputsPanel } from "@/components/monthly-outputs-panel";
 import { NotificationBell } from "@/components/notification-bell";
+import { GoogleCalendarConnection } from "@/components/google-calendar-connection";
+import { GoogleCalendarWeek } from "@/components/google-calendar-week";
 
 type WorkspaceView = "dashboard" | "profile";
 type ProfileTab = "overview" | "skills" | "outputs" | "history";
@@ -75,6 +77,8 @@ type Output = {
   statusKey: "not_started" | "in_progress" | "completed" | "delayed" | "cancelled";
   deadline: string;
   deadlineValue: string;
+  periodYear?: number;
+  periodMonth?: number;
   score: number;
   timeRequirementHours: number;
   supportingConsultantIds: string[];
@@ -336,6 +340,8 @@ function monthlyOutputFromApi(output: any): Output {
     statusKey: output.status,
     deadline: `${month} ${output.year}`,
     deadlineValue: "",
+    periodYear: output.year,
+    periodMonth: output.month,
     score: 0,
     timeRequirementHours: 0,
     supportingConsultantIds: output.supportingConsultantIds ?? [],
@@ -363,12 +369,12 @@ async function loadWorkspaceOutputs(): Promise<Output[]> {
   ];
 }
 
-export function LynchpinWorkspace({ initialView = "dashboard", isAdmin = false }: { initialView?: WorkspaceView; isAdmin?: boolean } = {}) {
+export function LynchpinWorkspace({ initialView = "dashboard", initialProfileTab = "overview", isAdmin = false }: { initialView?: WorkspaceView; initialProfileTab?: ProfileTab; isAdmin?: boolean } = {}) {
   const [person, setPerson] = useState<Person>(seedPerson);
   const [view, setView] = useState<WorkspaceView>(initialView);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Person | null>(null);
-  const [profileTab, setProfileTab] = useState<ProfileTab>("overview");
+  const [profileTab, setProfileTab] = useState<ProfileTab>(initialProfileTab);
   const [outputs, setOutputs] = useState<Output[]>([]);
   const [tickets, setTickets] = useState<AssignedTicket[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
@@ -1037,8 +1043,10 @@ function OutputsAccordion({
   return (
     <section>
       <div className="mb-3">
-        <h2 className="text-lg font-semibold">Outputs and weekly plan</h2>
-        <p className="text-sm text-[var(--ink-soft)]">Monthly deliverables and activities sync from your profile. Google Calendar events and Meet links can use this weekly view once connected.</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="text-lg font-semibold">Outputs and weekly plan</h2><p className="text-sm text-[var(--ink-soft)]">Monthly deliverables and activities sync from your profile.</p></div>
+          <GoogleCalendarConnection />
+        </div>
       </div>
       <div className="space-y-2.5">
         {outputs.map((output) => {
@@ -1097,6 +1105,7 @@ function OutputsAccordion({
                     ))}
                     {!visibleActivities.length ? <p className="text-sm text-[var(--ink-soft)]">No activities have been added{output.source === "monthly" ? ` for Week ${week}` : ""} yet. Add them in Profile → Outputs.</p> : null}
                   </div>
+                  {output.source === "monthly" && output.periodYear && output.periodMonth ? <GoogleCalendarWeek year={output.periodYear} month={output.periodMonth} week={week} /> : null}
                 </div>
               ) : null}
             </article>

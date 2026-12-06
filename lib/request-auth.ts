@@ -8,10 +8,10 @@ export async function getRequestIdentity() {
   const session = await auth();
   if (!session?.user) return null;
 
-  const user = session.user as { id?: string; role?: Role };
+  const user = session.user as { id?: string; role?: Role; email?: string | null };
   if (!user.id) return null;
 
-  return { userId: user.id, role: user.role ?? "consultant" };
+  return { userId: user.id, role: user.role ?? "consultant", email: user.email?.toLowerCase() ?? null };
 }
 
 export async function getConsultantIdForUser(userId: string) {
