@@ -7,8 +7,7 @@ export default async function GeneralDashboardPage() {
   if (!session) redirect("/login?callbackUrl=%2Fgendashboard");
 
   const role = (session.user as { role?: string } | undefined)?.role;
-  if (role === "admin" || role === "manager") redirect("/dashboard");
-  if (role !== "consultant") redirect("/consultants?view=profile");
+  if (role !== "admin" && role !== "manager" && role !== "consultant") redirect("/consultants?view=profile");
 
   return <GeneralDashboardClient />;
 }
